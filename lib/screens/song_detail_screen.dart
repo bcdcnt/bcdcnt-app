@@ -528,29 +528,19 @@ class _SongDetailScreenState extends State<SongDetailScreen> {
           .toList();
       if (!mounted) return;
       setState(() => _suggestions = list);
-      // Refresh queue with suggestions now that they're loaded
-      final player = context.read<PlayerProvider>();
-      if (_isThisSong(player.currentSong)) {
-        _updatePlayerQueue();
-      }
+      // This page started the queue before its suggestions arrived: add
+      // them now. A queue started anywhere else is left untouched — opening
+      // a song page must never replace what the user is listening to.
+      context.read<PlayerProvider>().extendOwnQueue(_queueId, _suggestionQueue(), fetchMore: _fetchMoreSuggestions);
     } catch (_) {}
   }
 
-  void _updatePlayerQueue() {
-    if (_song == null) return;
-    final s = Map<String, dynamic>.from(_song!);
-    s['audioUrl'] = _song!['file']?['audio_url'];
-    final queue = <Map<String, dynamic>>[s];
-    for (final x in _suggestions) {
-      final m = Map<String, dynamic>.from(x);
-      m['audioUrl'] = m['file']?['audio_url'];
-      queue.add(m);
-    }
-    final player = context.read<PlayerProvider>();
-    player.setQueue(queue, startIndex: 0);
-    // Register auto-refill using suggestSongs with exceptIds
-    player.setFetchMore(_fetchMoreSuggestions);
-  }
+  /// Names the queue this page starts, for [PlayerProvider.extendOwnQueue].
+  String get _queueId => 'song-$_resolvedType-${widget.songId}';
+
+  List<Map<String, dynamic>> _suggestionQueue() => [
+        for (final x in _suggestions) Map<String, dynamic>.from(x)..['audioUrl'] = x['file']?['audio_url'],
+      ];
 
   Future<List<Map<String, dynamic>>> _fetchMoreSuggestions(List<Map<String, dynamic>> currentQueue) async {
     try {
@@ -585,18 +575,21 @@ class _SongDetailScreenState extends State<SongDetailScreen> {
 
   void _play({String? source}) {
     if (_song == null) return;
+    final player = context.read<PlayerProvider>();
     final s = Map<String, dynamic>.from(_song!);
     s['audioUrl'] = _song!['file']?['audio_url'];
-    final queue = <Map<String, dynamic>>[s];
-    for (final x in _suggestions) {
-      final m = Map<String, dynamic>.from(x);
-      m['audioUrl'] = m['file']?['audio_url'];
-      queue.add(m);
+    // Already in the queue (opened from it, or queued earlier): play it
+    // there and keep the queue the user built.
+    final at = player.indexOf(s);
+    if (at >= 0) {
+      player.jumpToIndex(at);
+      return;
     }
     // Caller's source falls back to the navigation `extra._source` (set
     // when the route was pushed) and finally to 'manual' if nothing set.
     final effectiveSource = source ?? (widget.initialSong?['_source']?.toString()) ?? 'manual';
-    context.read<PlayerProvider>().playSong(s, queue, effectiveSource);
+    player.playFrom([s, ..._suggestionQueue()], 0, source: effectiveSource, contextId: _queueId);
+    if (_suggestions.isNotEmpty) player.setFetchMore(_fetchMoreSuggestions);
   }
 
   /// Play a section's song list as the active queue. Used by the Phát tất

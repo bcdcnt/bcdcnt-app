@@ -16,6 +16,7 @@ import '../widgets/same_recordings.dart';
 import '../widgets/replace_compare.dart';
 import '../widgets/same_sheets.dart';
 import '../widgets/upload_thread.dart';
+import '../widgets/upload_video_frame.dart';
 
 /// "Bàn làm việc" (desktop, members with manage_upload): what BQT has to do,
 /// in one place — queues with counts | list | detail. Uploads get the
@@ -98,7 +99,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   /// "Bỏ kiểm duyệt tài khoản này khi duyệt" (per comment on screen).
   bool _unmoderate = false;
 
-  static const _fields = 'id title content note source type composers artists poets recomposers accompanists accompaniment_instrument year record_year link status reason created_at user { id username avatar { url } } thumbnail { url } file { id audio_url duration bitrate is_hq } talk: comments(first: 1, orderBy: [{column: "id", order: DESC}], where: {column: "status", operator: NEQ, value: 2}) { paginatorInfo { total } data { user { id } } } object { __typename ... on Song { id title slug artists(first: 3) { data { title } } file { id audio_url duration bitrate is_hq user { username } } sheet { composers(first: 3) { data { title } } } } }';
+  static const _fields = 'id title content note source type composers artists poets recomposers accompanists accompaniment_instrument year record_year link status reason created_at user { id username avatar { url } } thumbnail { url } file { id audio_url video_url duration bitrate is_hq } talk: comments(first: 1, orderBy: [{column: "id", order: DESC}], where: {column: "status", operator: NEQ, value: 2}) { paginatorInfo { total } data { user { id } } } object { __typename ... on Song { id title slug artists(first: 3) { data { title } } file { id audio_url duration bitrate is_hq user { username } } sheet { composers(first: 3) { data { title } } } } }';
 
 
   @override
@@ -941,7 +942,27 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       // site now, with both technical sheets.
       if (u['type'] == 'replace')
         ReplaceCompare(key: ValueKey('rc-${u['id']}'), upload: u)
-      else if (file['audio_url'] != null) ...[
+      else if ('${file['video_url'] ?? ''}'.isNotEmpty) ...[
+        // Bài gửi có video: khung xem video 16:9 thay sóng âm; tiếng vẫn
+        // nghe được riêng trên thanh phát.
+        UploadVideoFrame(
+          key: ValueKey('vid-${u['id']}'),
+          videoUrl: '${file['video_url']}',
+          posterUrl: u['thumbnail']?['url']?.toString(),
+          info: file['bitrate'] != null ? '${file['bitrate']} kbps' : null,
+        ),
+        if (file['audio_url'] != null)
+          Align(
+            alignment: Alignment.centerRight,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 880),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(onPressed: () => _listen(u), icon: const Icon(Icons.queue_music_rounded, size: 18), label: const Text('Chỉ nghe tiếng trên thanh phát')),
+              ),
+            ),
+          ),
+      ] else if (file['audio_url'] != null) ...[
         // The recording right here, as on the upload page; keyed so a new
         // upload starts from its own waveform.
         Container(

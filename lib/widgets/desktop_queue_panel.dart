@@ -64,7 +64,7 @@ class DesktopQueuePanel extends StatelessWidget {
                 final s = queue[i];
                 final isActive = i == player.currentIndex;
                 return Dismissible(
-                  key: ValueKey('q-${s['id']}-$i'),
+                  key: ObjectKey(s),
                   // Swipe either direction → remove. Background tinted in
                   // accent so it's obviously destructive even though the
                   // delete is locally reversible (just re-add to queue).
@@ -86,7 +86,7 @@ class DesktopQueuePanel extends StatelessWidget {
                     song: s,
                     index: i,
                     active: isActive,
-                    onTap: () => player.playAtIndex(i),
+                    onTap: () => player.jumpToIndex(i),
                   ),
                 );
               },

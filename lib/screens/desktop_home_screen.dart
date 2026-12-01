@@ -117,7 +117,14 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
   final Map<_Ch, List<Map<String, dynamic>>> _radio = {};
   // Dành cho bạn
   String? _personalFor;
+  // "Gợi ý hôm nay": songs played from it this session, so the card counts
+  // down and a fresh batch is fetched once every unheard one is played.
+  final Set<String> _forYouPlayed = {};
+  PlayerProvider? _player;
   List<Map<String, dynamic>> _forYou = [], _forgotten = [];
+  // Every love was played in the last 3 months: _forgotten holds the ones
+  // played longest ago.
+  bool _forgottenAllHeard = false;
   Map<String, dynamic>? _myArtist, _myComposer;
   // Năm tháng: decade → (songs, a well-known title).
   /// (decade, songs, its 3 best-known songs).
@@ -164,10 +171,26 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
       _top.remove('today');
       if (_period == 0) _fetchTop(0);
     });
+    _player = context.read<PlayerProvider>()..addListener(_onSongChange);
+  }
+
+  /// A song from "Gợi ý hôm nay" started: it is no longer "chưa nghe".
+  void _onSongChange() {
+    final cur = _player?.currentSong;
+    if (cur == null || _forYou.isEmpty) return;
+    final k = _key(cur);
+    final i = _forYou.indexWhere((s) => _key(s) == k && s['heard'] != true);
+    if (i < 0) return;
+    _forYouPlayed.add(k);
+    setState(() => _forYou = [..._forYou]..removeAt(i));
+    if (!_forYou.any((s) => s['heard'] != true) && _personalFor != null) {
+      _fetchForYou(context.read<AuthProvider>(), _personalFor!);
+    }
   }
 
   @override
   void dispose() {
+    _player?.removeListener(_onSongChange);
     _topTimer?.cancel();
     RadioPresence.instance.unwatch();
     _storyTimer?.cancel();
@@ -182,7 +205,7 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
     final uid = auth.user?['id']?.toString();
     if (!auth.loading && uid != _personalFor) {
       _personalFor = uid;
-      _forYou = []; _forgotten = []; _myArtist = null; _myComposer = null;
+      _forYou = []; _forgotten = []; _myArtist = null; _myComposer = null; _forYouPlayed.clear();
       if (uid != null) _fetchPersonal(auth, uid);
     }
   }
@@ -476,20 +499,31 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
     return out;
   }
 
-  void _fetchPersonal(AuthProvider auth, String uid) {
-    auth.authedQuery(r'''query($id: ID) { recommendedSongs(user_id: $id, limit: 30) { id title slug image audio_url video_url play_type file_type artists { id title slug } } }''', {'id': uid}).then((d) {
+  /// Today's picks, unheard first. The API keeps one order per day and drops
+  /// songs once listened, topping up with heard ones (heard: true) only when
+  /// nothing unheard matches the user's taste any more.
+  void _fetchForYou(AuthProvider auth, String uid) {
+    auth.authedQuery(r'''query($id: ID) { recommendedSongs(user_id: $id, limit: 30) { id title slug image audio_url video_url play_type file_type heard artists { id title slug } } }''', {'id': uid}).then((d) {
       final out = <Map<String, dynamic>>[];
       for (final m in _maps(d['recommendedSongs'])) {
         if (m['audio_url'] == null && m['video_url'] == null) continue;
         out.add({
+          // The listen of a song just played may not be logged yet.
+          'heard': m['heard'] == true || _forYouPlayed.contains('song-${m['id']}'),
           'id': m['id'], 'title': m['title'], 'slug': m['slug'], 'thumbnail': {'url': m['image']},
           'file': {'audio_url': m['audio_url'], 'video_url': m['video_url']}, 'play_type': m['play_type'],
           'file_type': const {'audio': 'song', 'video': 'song'}[m['file_type']] ?? m['file_type'] ?? 'song',
           'artists': {'data': m['artists'] ?? []},
         });
       }
+      // Unheard first, so the count on the card reads them.
+      out.sort((a, b) => (a['heard'] == true ? 1 : 0) - (b['heard'] == true ? 1 : 0));
       if (mounted && _personalFor == uid) setState(() => _forYou = out);
     }).catchError((_) {});
+  }
+
+  void _fetchPersonal(AuthProvider auth, String uid) {
+    _fetchForYou(auth, uid);
     ApiClient.query(r'''query($id: ID!) { a: userTopListens(user_id: $id, type: "artist", period: "month", limit: 3) { id title slug image count } c: userTopListens(user_id: $id, type: "composer", period: "month", limit: 3) { id title slug image count } }''', {'id': uid}).then((d) {
       // Groups ("Tốp ca…", "Hợp ca…") are not "your singer".
       final group = RegExp(r'tốp ca|hợp ca|hợp xướng|dàn nhạc|ban nhạc|đồng ca', caseSensitive: false);
@@ -497,25 +531,19 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
       final c = _maps(d['c']);
       if (mounted && _personalFor == uid) setState(() { _myArtist = a.isEmpty ? null : a.first; _myComposer = c.isEmpty ? null : c.first; });
     }).catchError((_) {});
-    // Lâu rồi chưa nghe: loved, but not in the last ~3 months of listening.
+    // Lâu rồi chưa nghe: loved, not played for 3 months (the API reads every
+    // love against the full listen log). When all were played lately it
+    // sends the ones played longest ago instead.
     const objs = '__typename ... on Song { $_personal } ... on Folk { $_personal } ... on Instrumental { $_personal } ... on Poem { $_personal }';
-    auth.authedQuery('''query(\$id: ID!) { user(id: \$id) {
-      loves(first: 100, page: 1, orderBy: [{column: "id", order: DESC}]) { data { created_at object { $objs } } }
-      recentListens(first: 300, page: 1, orderBy: [{column: "id", order: DESC}]) { data { created_at object { __typename ... on Song { id } ... on Folk { id } ... on Instrumental { id } ... on Poem { id } } } }
-    } }''', {'id': uid}).then((d) {
+    auth.authedQuery('query { forgottenLoves(limit: 30) { last_listened_at object { $objs } } }', {}).then((d) {
+      final rows = _maps(d['forgottenLoves']);
       final cutoff = DateTime.now().subtract(const Duration(days: 90));
-      final heard = <String>{};
-      for (final e in _maps(d['user']?['recentListens']?['data'])) {
-        final at = DateTime.tryParse('${e['created_at'] ?? ''}'.replaceFirst(' ', 'T'));
-        final o = e['object'];
-        if (at != null && at.isAfter(cutoff) && o is Map) heard.add('${_tn[o['__typename']] ?? 'song'}-${o['id']}');
-      }
-      final loved = _maps(d['user']?['loves']?['data']).where((e) {
-        final at = DateTime.tryParse('${e['created_at'] ?? ''}'.replaceFirst(' ', 'T'));
-        return at == null || at.isBefore(cutoff);
-      }).toList();
-      final out = _objects(loved).where((s) => !heard.contains(_key(s))).toList()..shuffle();
-      if (mounted && _personalFor == uid) setState(() => _forgotten = out);
+      final recent = rows.any((e) {
+        final at = DateTime.tryParse('${e['last_listened_at'] ?? ''}'.replaceFirst(' ', 'T'));
+        return at != null && at.isAfter(cutoff);
+      });
+      final out = _objects(rows);
+      if (mounted && _personalFor == uid) setState(() { _forgotten = out; _forgottenAllHeard = recent; });
     }).catchError((_) {});
   }
 
@@ -937,9 +965,17 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
             }),
           ),
         const SizedBox(width: 26),
-        Expanded(child: _events.isNotEmpty ? _eventBody() : _songOfDay(now)),
+        // Height of the tallest slide, so flipping slides doesn't resize the card.
+        Expanded(child: SizedBox(height: _todayBodyH(context), child: _events.isNotEmpty ? _eventBody() : _songOfDay(now))),
       ]),
     );
+  }
+
+  double _todayBodyH(BuildContext context) {
+    final t = MediaQuery.textScalerOf(context);
+    double s(double px) => t.scale(px);
+    // eyebrow · title ×2 · byline ×2 · why ×2 · buttons, with their gaps.
+    return s(17) + 10 + s(24) * 1.15 * 2 + 4 + s(14) * 1.5 * 2 + 16 + 12 + s(14) * 1.5 * 2 + 18 + 38;
   }
 
   Widget _eyebrow(String t) => Text(t, style: body(TextStyle(fontSize: 12, letterSpacing: 1.2, fontWeight: FontWeight.w800, color: AppColors.textMuted)));
@@ -1019,7 +1055,7 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
     return MouseRegion(
       onEnter: (_) => _todayHover = true,
       onExit: (_) => _todayHover = false,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         Expanded(
           child: Text.rich(
@@ -1034,10 +1070,10 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
         if (n > 1) _dots(n, _todayAt, (i) => setState(() => _todayAt = i), on: recent ? AppColors.textSecondary : null),
       ]),
       const SizedBox(height: 10),
-      AnimatedSwitcher(
+      Expanded(child: AnimatedSwitcher(
         duration: const Duration(milliseconds: 300),
         layoutBuilder: (cur, prev) => Stack(alignment: Alignment.topLeft, children: [...prev, ?cur]),
-        child: Column(key: ValueKey('${s['id']}'), crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        child: Column(key: ValueKey('${s['id']}'), crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1075,7 +1111,7 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
           ]),
         ),
       ],
-      const SizedBox(height: 18),
+      const Spacer(),
       Row(children: [
         _playPill('Nghe', playNow),
         const SizedBox(width: 10),
@@ -1084,7 +1120,7 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
             : _outlineButton('Đến bài hát', () => context.push('/song/${s['id']}', extra: s)),
       ]),
         ]),
-      ),
+      )),
     ]),
     );
   }
@@ -1098,7 +1134,7 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
     return MouseRegion(
       onEnter: (_) => _todayHover = true,
       onExit: (_) => _todayHover = false,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Expanded(child: _eyebrow('SỰ KIỆN SẮP TỚI')),
           if (n > 1) _dots(n, _todayAt, (i) => setState(() => _todayAt = i)),
@@ -1117,7 +1153,7 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
             Expanded(child: Text(years != null && years > 0 ? '$when · $years năm trước, ngày này' : when, maxLines: 2, overflow: TextOverflow.ellipsis, style: body(TextStyle(fontSize: 14, height: 1.5, fontWeight: FontWeight.w500, color: AppColors.accentFg)))),
           ]),
         ),
-        const SizedBox(height: 18),
+        const Spacer(),
         Row(children: [
           _playPill('Nghe', () => _start('event-${e.id}', e.title, () => loadEventSongs(e.id)), busy: _starting == 'event-${e.id}'),
           const SizedBox(width: 10),
@@ -1161,7 +1197,7 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
       setState(() => _eventAt = i % _events.length);
       _fetchEventSongs(_events[_eventAt]);
     }
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         Expanded(child: _eyebrow(eyebrow)),
         InkWell(
@@ -1184,7 +1220,7 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
       Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: display(TextStyle(fontSize: 24, height: 1.15, letterSpacing: -0.4, fontWeight: FontWeight.w800, color: AppColors.text))),
       const SizedBox(height: 8),
       Text(desc.isNotEmpty ? desc : '${(ev['items']?['paginatorInfo']?['total'] as num?)?.toInt() ?? songs.length} bài', maxLines: 3, overflow: TextOverflow.ellipsis, style: body(TextStyle(fontSize: 14, height: 1.5, fontWeight: FontWeight.w600, color: AppColors.textSecondary))),
-      const SizedBox(height: 14),
+      const Spacer(),
       Row(children: [
         _playPill(songs.length > 1 ? 'Phát tất cả' : 'Phát', songs.isEmpty ? null : () => _play(songs, title)),
         const SizedBox(width: 10),
@@ -1348,6 +1384,8 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
   }
 
   // ---------- Dành cho bạn ----------
+  int get _forYouNew => _forYou.where((s) => s['heard'] != true).length;
+
   List<Widget> _forYouBlock() {
     final cards = <Widget>[
       if (_forYou.isNotEmpty)
@@ -1357,8 +1395,9 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
             Positioned(right: 18, top: 12, child: Icon(Icons.auto_awesome_rounded, size: 72, color: Colors.white.withValues(alpha: 0.28))),
           ]),
           eyebrow: 'GỢI Ý HÔM NAY',
-          title: '${_forYou.length} bài bạn chưa nghe',
-          sub: 'Hợp gu bạn · đổi mỗi sáng',
+          // Every unheard match played: the list is songs heard before.
+          title: _forYouNew > 0 ? '$_forYouNew bài bạn chưa nghe' : '${_forYou.length} bài hợp gu bạn',
+          sub: _forYouNew > 0 ? 'Hợp gu bạn · đổi mỗi sáng' : 'Bạn đã nghe hết bài mới · nghe lại',
           busy: false,
           onPlay: () => _play(_forYou, 'Gợi ý hôm nay'),
         ),
@@ -1383,9 +1422,9 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
       if (_forgotten.length >= 5)
         _MixCard(
           cover: _Mosaic(songs: _forgotten.take(4).toList(), sepia: true),
-          eyebrow: 'LÂU RỒI CHƯA NGHE',
+          eyebrow: _forgottenAllHeard ? 'NGHE LẠI BÀI ĐÃ THÍCH' : 'LÂU RỒI CHƯA NGHE',
           title: '${_forgotten.length} bài bạn từng thích',
-          sub: 'Hơn 3 tháng chưa mở lại',
+          sub: _forgottenAllHeard ? 'Bạn đã nghe lại hết · đây là bài lâu nhất' : 'Hơn 3 tháng chưa mở lại',
           busy: false,
           onPlay: () => _play(_forgotten, 'Lâu rồi chưa nghe'),
         ),

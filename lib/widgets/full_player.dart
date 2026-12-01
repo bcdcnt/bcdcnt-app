@@ -1644,7 +1644,7 @@ class _FullPlayerState extends State<FullPlayer> with SingleTickerProviderStateM
             final artistText = (artists as List).map((a) => a['title'] ?? '').join(', ');
             final thumb = s['thumbnail']?['url'];
             return Dismissible(
-              key: ValueKey('fp-q-${s['id']}-$idx'),
+              key: ObjectKey(s),
               direction: DismissDirection.horizontal,
               background: Container(
                 color: _PC.accent.withValues(alpha: 0.85),
@@ -1660,7 +1660,7 @@ class _FullPlayerState extends State<FullPlayer> with SingleTickerProviderStateM
               ),
               onDismissed: (_) => player.removeFromQueue(idx),
               child: InkWell(
-                onTap: () => player.playAtIndex(idx),
+                onTap: () => player.jumpToIndex(idx),
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   decoration: BoxDecoration(

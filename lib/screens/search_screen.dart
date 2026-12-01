@@ -691,11 +691,9 @@ class _SearchScreenState extends State<SearchScreen> {
 
   void _queue(Map<String, dynamic> song) {
     final player = context.read<PlayerProvider>();
-    if (player.currentSong == null) {
-      player.playSong(song, [song], 'manual');
-      return;
-    }
-    if (!player.queue.any((s) => sameSong(s, song))) player.setQueue([...player.queue, song]);
+    final idle = player.currentSong == null;
+    player.addToQueue(song);
+    if (idle) return;
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text('Đã thêm "${song['title']}" vào danh sách phát'), duration: const Duration(seconds: 2)));
   }
 

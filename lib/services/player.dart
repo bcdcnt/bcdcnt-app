@@ -73,6 +73,13 @@ class PlayerProvider extends ChangeNotifier {
   // remembers where the current queue came from. Caller passes it
   // through `playSong(..., sourceLabel: ...)`.
   String? _sourceLabel;
+  // Who started the current queue (e.g. "song-folk-12" for a song page's
+  // [song + suggestions]). Lets that screen extend its own queue later
+  // without clobbering a queue someone else started meanwhile.
+  String? _contextId;
+  // Songs played before the current one (kind-id), for "Bài trước" while
+  // shuffling: back to what was actually heard, not to index - 1.
+  final List<String> _history = [];
 
   // Collapse the floating mini-player into a thumbnail-only pill.
   // Shared across screens so toggling on one route persists when
@@ -114,6 +121,10 @@ class PlayerProvider extends ChangeNotifier {
   bool get hasSleepTimer => _sleepTimer != null || _sleepEndOfSong;
   bool get sleepEndOfSong => _sleepEndOfSong;
   String? get sourceLabel => _sourceLabel;
+  String? get contextId => _contextId;
+
+  /// Position of [song] in the queue, or -1.
+  int indexOf(Map? song) => _queue.indexWhere((s) => sameSong(s, song));
   bool get miniCollapsed => _miniCollapsed;
   Offset? get miniOffset => _miniOffset;
   void toggleMiniCollapsed() {
@@ -196,7 +207,13 @@ class PlayerProvider extends ChangeNotifier {
           if (_isLoading && gen == _loadGen) _reportPlayError();
         });
       }
-      if (state.processingState == ProcessingState.completed) {
+      // Edge-triggered: playerStateStream re-emits while still "completed"
+      // whenever `playing` flips (media_kit on Windows/Linux does this at
+      // end of file). Acting on every such emission advanced the queue twice
+      // and played every other song.
+      final ended = state.processingState == ProcessingState.completed && _lastProcessing != ProcessingState.completed;
+      _lastProcessing = state.processingState;
+      if (ended) {
         _tracker?.endSession(reason: 'completed');
         _onSongEnded();
       }
@@ -260,6 +277,7 @@ class PlayerProvider extends ChangeNotifier {
 
   Timer? _stallTimer;
   Duration _lastGoodPosition = Duration.zero;
+  ProcessingState? _lastProcessing;
 
   void _reportPlayError() {
     if (_reportedGen == _loadGen) return;
@@ -398,18 +416,39 @@ class PlayerProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> playSong(Map<String, dynamic> song, [List<Map<String, dynamic>>? list, String source = 'manual', String? sourceLabel]) async {
+  /// Play [song]. With [list]: that list becomes the queue (an explicit
+  /// "play from here" — the only way a queue gets replaced). Without: move
+  /// within the current queue (next/prev, a queue row, auto-advance).
+  Future<void> playSong(Map<String, dynamic> song, [List<Map<String, dynamic>>? list, String source = 'manual', String? sourceLabel]) =>
+      _start(song, list, source, sourceLabel, null, null);
+
+  /// Play [list] from row [index] — the exact row, so a song listed twice
+  /// starts where it was tapped. [contextId] names the starter (see
+  /// [contextId]).
+  Future<void> playFrom(List<Map<String, dynamic>> list, int index, {String source = 'manual', String? label, String? contextId}) {
+    if (list.isEmpty) return Future.value();
+    final i = index.clamp(0, list.length - 1);
+    return _start(list[i], list, source, label, i, contextId);
+  }
+
+  Future<void> _start(Map<String, dynamic> song, List<Map<String, dynamic>>? list, String source, String? sourceLabel, int? index, String? contextId) async {
+    if (list == null && _currentSong != null && !sameSong(_currentSong, song)) {
+      _history.add(_songKey(_currentSong!));
+      if (_history.length > 300) _history.removeAt(0);
+    }
     _restored = false;
     _currentSong = song;
     _lastGoodPosition = Duration.zero;
     if (list != null) {
       _queue = list;
       _shuffleHeard.clear();
+      _history.clear();
+      _contextId = contextId;
       // A refill callback belongs to the queue that registered it (e.g. a
       // song page's suggestions); a new list must not inherit it. Callers
       // that want one set it again right after this call.
       _fetchMore = null;
-      _currentIndex = list.indexWhere((s) => sameSong(s, song));
+      _currentIndex = index ?? list.indexWhere((s) => sameSong(s, song));
       if (_currentIndex < 0) _currentIndex = 0;
       // Refresh the label only when a fresh queue is supplied — calls
       // that inherit the existing queue (next/prev advance, reorder)
@@ -493,11 +532,34 @@ class PlayerProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Append to a queue that [contextId] started (e.g. a song page adding its
+  /// suggestions once they load); songs already queued are skipped, and
+  /// anything the user queued meanwhile stays. Ignored when another screen
+  /// has started a queue since — that one is the user's now.
+  bool extendOwnQueue(String contextId, List<Map<String, dynamic>> more, {FetchMoreFn? fetchMore}) {
+    if (_contextId != contextId || _currentSong == null) return false;
+    final add = [for (final s in more) if (indexOf(s) < 0) s];
+    if (add.isNotEmpty) _queue = [..._queue, ...add];
+    if (fetchMore != null) _fetchMore = fetchMore;
+    notifyListeners();
+    return true;
+  }
+
   Future<void> playAtIndex(int index, {String source = 'manual'}) async {
     if (index < 0 || index >= _queue.length) return;
     _currentIndex = index;
     await playSong(_queue[index], null, source);
     _maybeRefillQueue();
+  }
+
+  /// A tap on a queue row. The row already playing is left alone (paused:
+  /// resumed) instead of reloading the song from 0:00.
+  Future<void> jumpToIndex(int index) async {
+    if (index == _currentIndex && index < _queue.length && _currentSong != null && sameSong(_queue[index], _currentSong!)) {
+      if (!_isPlaying) await _player.play();
+      return;
+    }
+    await playAtIndex(index);
   }
 
   /// Register a callback to extend the queue when we get near the end.
@@ -544,6 +606,8 @@ class PlayerProvider extends ChangeNotifier {
     _currentIndex = 0;
     _fetchMore = null;
     _sourceLabel = null;
+    _contextId = null;
+    _history.clear();
     _restored = false;
     notifyListeners();
     await _player.stop();
@@ -580,10 +644,61 @@ class PlayerProvider extends ChangeNotifier {
       await _player.seek(Duration.zero);
       return;
     }
+    // Back to the song actually heard before this one — in order or
+    // shuffled, and after a jump in the queue (row 2 → row 8: back is 2).
+    while (_history.isNotEmpty) {
+      final key = _history.removeLast();
+      final i = _queue.indexWhere((s) => _songKey(s) == key);
+      if (i >= 0 && i != _currentIndex) {
+        _currentIndex = i;
+        await _start(_queue[i], null, 'manual', null, null, null);
+        // _start just pushed the song we left; going back must not
+        // make it the next "previous".
+        if (_history.isNotEmpty) _history.removeLast();
+        return;
+      }
+    }
+    // Nothing heard before in this queue: shuffled has no "before";
+    // in order, the row above.
+    if (_shuffle) {
+      await _player.seek(Duration.zero);
+      return;
+    }
     final prev = _currentIndex - 1;
     if (prev >= 0) {
       await playAtIndex(prev);
     }
+  }
+
+  /// "Phát tiếp theo": [song] right after the current one (moved there if
+  /// already queued). Nothing playing: it starts now, on its own.
+  void playNextInQueue(Map<String, dynamic> song) {
+    if (_currentSong == null) {
+      playSong(song, [song]);
+      return;
+    }
+    if (sameSong(song, _currentSong)) return;
+    final i = indexOf(song);
+    if (i >= 0) {
+      _queue.removeAt(i);
+      if (i < _currentIndex) _currentIndex--;
+    }
+    _queue.insert((_currentIndex + 1).clamp(0, _queue.length), song);
+    _shuffleHeard.remove(_songKey(song));
+    notifyListeners();
+  }
+
+  /// "Thêm vào danh sách phát": at the end, unless it is already there.
+  /// Returns false when it was already queued.
+  bool addToQueue(Map<String, dynamic> song) {
+    if (_currentSong == null) {
+      playSong(song, [song]);
+      return true;
+    }
+    if (indexOf(song) >= 0) return false;
+    _queue = [..._queue, song];
+    notifyListeners();
+    return true;
   }
 
   Future<void> seek(Duration pos) async {

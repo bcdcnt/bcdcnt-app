@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show Platform;
+import 'dart:io' show File, Platform;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
@@ -48,7 +48,12 @@ class UpdateCheck {
     if (Platform.isLinux) return Platform.environment['SNAP'] == null;
     // Microsoft Store (MSIX) installs live under WindowsApps and update themselves.
     if (Platform.isWindows) return !Platform.resolvedExecutable.contains(r'\WindowsApps\');
-    return Platform.isMacOS || Platform.isAndroid;
+    // Mac App Store copies carry a receipt and update through the store.
+    if (Platform.isMacOS) {
+      final contents = File(Platform.resolvedExecutable).parent.parent.path;
+      return !File('$contents/_MASReceipt/receipt').existsSync();
+    }
+    return Platform.isAndroid;
   }
 
   /// Map platform to the artifact filename that CI uploads as a release
@@ -71,6 +76,10 @@ class UpdateCheck {
     if (!isSupported) return null;
     try {
       final pkg = await PackageInfo.fromPlatform();
+      // Installed from Google Play: Play updates it, an APK from GitHub
+      // would only fight the Play copy (góp ý 25/11). Sideloaded APKs
+      // report no installer (or a file manager / browser).
+      if (Platform.isAndroid && pkg.installerStore == 'com.android.vending') return null;
       final current = pkg.version; // e.g. "1.0.0" — from pubspec `version:`
 
       final res = await http

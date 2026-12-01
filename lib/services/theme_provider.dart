@@ -372,6 +372,7 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
   static const _panelKey = 'app_panel_auto_open';
   static const _tintKey = 'app_tint_photos';
   static const _hintsKey = 'app_shortcut_hints';
+  static const _followKey2 = 'app_follow_now_playing';
   static const _followKey = 'app_theme_follow_system';
   static const _lightKey = 'app_theme_light_pick';
   static const _darkKey = 'app_theme_dark_pick';
@@ -386,6 +387,7 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
   bool _panelAutoOpen = true;
   bool _tintPhotos = true;
   bool _shortcutHints = false;
+  bool _followNowPlaying = false;
   final Completer<void> _restored = Completer<void>();
 
   ThemeProvider() {
@@ -412,6 +414,9 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
   bool get tintPhotos => _tintPhotos;
   /// Desktop tooltips name their key: "Phát (Space)".
   bool get shortcutHints => _shortcutHints;
+  /// "Trang bài hát đi theo bài đang nghe": the open song page switches to
+  /// the next song when the player moves on. Off by default.
+  bool get followNowPlaying => _followNowPlaying;
   /// Completes once saved preferences have been read.
   Future<void> get ready => _restored.future;
 
@@ -443,6 +448,7 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
     _panelAutoOpen = prefs.getBool(_panelKey) ?? true;
     _tintPhotos = prefs.getBool(_tintKey) ?? true;
     _shortcutHints = prefs.getBool(_hintsKey) ?? false;
+    _followNowPlaying = prefs.getBool(_followKey2) ?? false;
     _applyToGlobalColors();
     if (!_restored.isCompleted) _restored.complete();
     notifyListeners();
@@ -508,6 +514,7 @@ class ThemeProvider extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> setPanelAutoOpen(bool v) => _setFlag(_panelKey, v, () => _panelAutoOpen = v);
   Future<void> setTintPhotos(bool v) => _setFlag(_tintKey, v, () => _tintPhotos = v);
   Future<void> setShortcutHints(bool v) => _setFlag(_hintsKey, v, () => _shortcutHints = v);
+  Future<void> setFollowNowPlaying(bool v) => _setFlag(_followKey2, v, () => _followNowPlaying = v);
 
   Future<void> _setFlag(String key, bool v, VoidCallback apply) async {
     apply();
