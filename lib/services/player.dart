@@ -188,7 +188,9 @@ class PlayerProvider extends ChangeNotifier {
     // music played. Only progress bars/timestamps listen to [positionNotifier].
     _player.positionStream.listen((pos) {
       _position = pos;
-      if (pos > Duration.zero) _lastGoodPosition = pos;
+      // Only once this load is ready: media_kit still reports the previous
+      // song's position for a moment after the next one starts loading.
+      if (pos > Duration.zero && _readySeen) _lastGoodPosition = pos;
       positionNotifier.value = pos;
       _tracker?.onTimeUpdate();
       if (_isPlaying && DateTime.now().difference(_lastSave) > const Duration(seconds: 15)) _saveLast();
