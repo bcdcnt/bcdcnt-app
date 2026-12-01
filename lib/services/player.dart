@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show File, FileMode, Platform;
 import 'dart:math';
 import 'dart:ui' show Offset;
 import 'package:flutter/foundation.dart';
@@ -35,6 +36,17 @@ String songKind(Map? song, [String fallback = 'song']) {
 /// Same song = same id *and* same table: song 12 and folk 12 are different.
 bool sameSong(Map? a, Map? b) =>
     a != null && b != null && a['id']?.toString() == b['id']?.toString() && songKind(a) == songKind(b);
+
+/// BCDCNT_PLAYER_LOG=1: append player state changes to
+/// <temp>/bcdcnt_player.log (desktop debugging of auto-advance).
+final File? _traceFile = (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS) && Platform.environment['BCDCNT_PLAYER_LOG'] == '1')
+    ? File('${Platform.environment['TEMP'] ?? Platform.environment['TMPDIR'] ?? '/tmp'}/bcdcnt_player.log')
+    : null;
+void _trace(String m) {
+  try {
+    _traceFile?.writeAsStringSync('${DateTime.now().toIso8601String()} $m\n', mode: FileMode.append);
+  } catch (_) {}
+}
 
 class PlayerProvider extends ChangeNotifier {
   final AudioPlayer _player = AudioPlayer();
@@ -207,13 +219,23 @@ class PlayerProvider extends ChangeNotifier {
           if (_isLoading && gen == _loadGen) _reportPlayError();
         });
       }
-      // Edge-triggered: playerStateStream re-emits while still "completed"
-      // whenever `playing` flips (media_kit on Windows/Linux does this at
-      // end of file). Acting on every such emission advanced the queue twice
-      // and played every other song.
-      final ended = state.processingState == ProcessingState.completed && _lastProcessing != ProcessingState.completed;
+      // One end per load. media_kit (Windows/Linux) reports "completed"
+      // more than once for one song: the state bounces completed →
+      // buffering → completed, and the old song's completion can land
+      // after the next song has started loading. Each of those advanced the
+      // queue again, so every other song was skipped (5 → 7). Count an end
+      // only once per load, and only after this song actually played (a
+      // completion arriving while the next one is still at 0:00 is stale).
+      final ended = state.processingState == ProcessingState.completed &&
+          _lastProcessing != ProcessingState.completed &&
+          _endedGen != _loadGen &&
+          _lastGoodPosition > const Duration(seconds: 1);
+      if (_traceFile != null && (state.processingState != _lastProcessing || state.processingState == ProcessingState.completed)) {
+        _trace('state ${state.processingState.name} playing=${state.playing} gen=$_loadGen endedGen=$_endedGen pos=${_lastGoodPosition.inSeconds}s idx=$_currentIndex ended=$ended');
+      }
       _lastProcessing = state.processingState;
       if (ended) {
+        _endedGen = _loadGen;
         _tracker?.endSession(reason: 'completed');
         _onSongEnded();
       }
@@ -278,6 +300,7 @@ class PlayerProvider extends ChangeNotifier {
   Timer? _stallTimer;
   Duration _lastGoodPosition = Duration.zero;
   ProcessingState? _lastProcessing;
+  int _endedGen = -1;
 
   void _reportPlayError() {
     if (_reportedGen == _loadGen) return;
@@ -338,6 +361,9 @@ class PlayerProvider extends ChangeNotifier {
         final dur = (s['file']?['duration'] is num) ? (s['file']['duration'] as num).toDouble() : null;
         _tracker?.startSession(songId: id, objectType: songKind(s), songDuration: dur, source: 'repeat-one');
       }
+      // Same load, next loop: let its end count again.
+      _endedGen = -1;
+      _lastGoodPosition = Duration.zero;
       await _player.seek(Duration.zero);
       await _player.play();
       return;
@@ -432,6 +458,7 @@ class PlayerProvider extends ChangeNotifier {
   }
 
   Future<void> _start(Map<String, dynamic> song, List<Map<String, dynamic>>? list, String source, String? sourceLabel, int? index, String? contextId) async {
+    _trace('start "${song['title']}" source=$source list=${list?.length} idx=$_currentIndex');
     if (list == null && _currentSong != null && !sameSong(_currentSong, song)) {
       _history.add(_songKey(_currentSong!));
       if (_history.length > 300) _history.removeAt(0);
