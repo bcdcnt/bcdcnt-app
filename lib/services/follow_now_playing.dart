@@ -30,14 +30,32 @@ class FollowNowPlaying {
       if (prev == null || !theme.followNowPlaying) return;
       final config = router.routerDelegate.currentConfiguration;
       if (config.isEmpty) return;
-      final segs = config.uri.pathSegments;
+      final (uri, extra) = _topPage(config);
+      final segs = uri.pathSegments;
       if (segs.length != 2 || segs[0] != 'song' || segs[1] != '${prev['id']}') return;
       // Same id in another table (folk 12 vs song 12) is another song.
-      final extra = config.extra;
       if (extra is Map && songKind(extra, songKind(prev)) != songKind(prev)) return;
       if (_typing()) return;
       router.pushReplacement('/song/${cur['id']}', extra: Map<String, dynamic>.from(cur));
     });
+  }
+
+  /// The page on screen. Pages opened with push() sit inside the
+  /// ShellRouteMatch as ImperativeRouteMatch; `config.uri` is only the go()'d
+  /// base (the tab root), so read the last pushed page when there is one.
+  static (Uri, Object?) _topPage(RouteMatchList config) {
+    (Uri, Object?) top = (config.uri, config.extra);
+    void visit(List<RouteMatchBase> ms) {
+      for (final m in ms) {
+        if (m is ShellRouteMatch) {
+          visit(m.matches);
+        } else if (m is ImperativeRouteMatch) {
+          top = (m.matches.uri, m.matches.extra);
+        }
+      }
+    }
+    visit(config.matches);
+    return top;
   }
 
   /// A text field has focus (a comment being written): don't pull the page
