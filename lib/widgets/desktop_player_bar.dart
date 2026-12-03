@@ -70,7 +70,11 @@ class DesktopPlayerBar extends StatelessWidget {
         ),
         const SizedBox(width: 24),
         Expanded(
-          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          // Laid out from the top: centring put the play button 4pt under
+          // the bar's edge, since the slider's box is mostly empty below its
+          // track. 12 above the button ≈ 13 under the track.
+          child: Column(mainAxisAlignment: MainAxisAlignment.start, children: [
+            const SizedBox(height: 12),
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               _Icon(
                 tooltip: player.shuffle ? 'Tắt trộn bài (S)' : 'Trộn bài (S)',
@@ -115,8 +119,9 @@ class DesktopPlayerBar extends StatelessWidget {
                 onTap: player.toggleRepeat,
               ),
             ]),
-            const SizedBox(height: 4),
-            ConstrainedBox(constraints: const BoxConstraints(maxWidth: 600), child: _Progress(player: player)),
+            // Room for the "on" dot under Trộn bài / Lặp lại.
+            const SizedBox(height: 6),
+            ConstrainedBox(constraints: const BoxConstraints(maxWidth: 600, maxHeight: 20), child: _Progress(player: player)),
           ]),
         ),
         const SizedBox(width: 24),
@@ -142,9 +147,9 @@ class DesktopPlayerBar extends StatelessWidget {
                       trackHeight: 5,
                       thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
                       overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
-                      activeTrackColor: AppColors.textSecondary,
+                      activeTrackColor: AppColors.wine,
                       inactiveTrackColor: AppColors.surfaceLight,
-                      thumbColor: AppColors.textSecondary,
+                      thumbColor: AppColors.wine,
                     ),
                     child: Slider(value: player.muted ? 0 : player.volume.clamp(0.0, 1.0), onChanged: player.setVolume),
                   ),
@@ -229,13 +234,34 @@ class _Icon extends StatelessWidget {
   final bool strong;
   const _Icon({required this.tooltip, required this.icon, required this.size, this.onTap, this.active = false, this.strong = false});
 
+  /// Toggles (Trộn bài, Lặp lại) — not the skip buttons, which pass `strong`.
+  bool get _toggle => !strong;
+
   @override
-  Widget build(BuildContext context) => IconButton(
-        tooltip: tooltip,
-        onPressed: onTap,
-        constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-        icon: Icon(icon, size: size, color: active ? AppColors.accentFg : (strong ? AppColors.text : AppColors.textSecondary)),
-      );
+  Widget build(BuildContext context) {
+    final btn = IconButton(
+      tooltip: tooltip,
+      onPressed: onTap,
+      constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+      style: active
+          ? IconButton.styleFrom(backgroundColor: AppColors.onSoft)
+          : null,
+      icon: Icon(icon, size: size, color: active ? AppColors.accentFg : (strong ? AppColors.text : AppColors.textSecondary)),
+    );
+    if (!_toggle) return btn;
+    // On = soft round backing + a dot below (Spotify-style): colour alone
+    // read as "off".
+    return Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
+      btn,
+      if (active)
+        Positioned(
+          bottom: -6,
+          child: IgnorePointer(
+            child: Container(width: 6, height: 6, decoration: BoxDecoration(color: AppColors.accentFg, shape: BoxShape.circle)),
+          ),
+        ),
+    ]);
+  }
 }
 
 /// Icon over a small label: the player's panel buttons are never icon-only.
@@ -246,21 +272,36 @@ class _Labelled extends StatelessWidget {
   final VoidCallback onTap;
   const _Labelled({required this.icon, required this.label, this.active = false, required this.onTap});
 
+  /// Open tab = the same "on" look as Trộn bài / Lặp lại: accent, soft
+  /// backing, dot below.
   @override
   Widget build(BuildContext context) {
     final c = active ? AppColors.accentFg : AppColors.textSecondary;
-    return InkWell(
-      borderRadius: BorderRadius.circular(10),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 22, color: c),
-          const SizedBox(height: 3),
-          Text(label, maxLines: 1, style: body(TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: c))),
-        ]),
+    return Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
+      Material(
+        color: active ? AppColors.onSoft : Colors.transparent,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Icon(icon, size: 22, color: c),
+              const SizedBox(height: 3),
+              Text(label, maxLines: 1, style: body(TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: c))),
+            ]),
+          ),
+        ),
       ),
-    );
+      if (active)
+        Positioned(
+          bottom: -8,
+          child: IgnorePointer(
+            child: Container(width: 6, height: 6, decoration: BoxDecoration(color: AppColors.accentFg, shape: BoxShape.circle)),
+          ),
+        ),
+    ]);
   }
 }
 
@@ -331,7 +372,7 @@ class _NowExtrasState extends State<_NowExtras> {
         return IconButton(
           tooltip: loved ? 'Bỏ yêu thích' : 'Yêu thích',
           onPressed: mine == null ? null : () => _toggle(mine),
-          icon: Icon(loved ? Icons.favorite_rounded : Icons.favorite_border_rounded, size: 24, color: loved ? AppColors.love : AppColors.textMuted),
+          icon: Icon(loved ? Icons.favorite_rounded : Icons.favorite_border_rounded, size: 24, color: loved ? AppColors.love : AppColors.textSecondary),
         );
       },
     );

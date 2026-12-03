@@ -219,7 +219,7 @@ class _TagDetailScreenState extends State<TagDetailScreen> with PagedLoader {
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: Stack(children: [
-        DeskFrame(maxWidth: desk ? 1320 : double.infinity, child: CustomScrollView(
+        DeskFrame(maxWidth: desk ? kDeskMax : double.infinity, child: CustomScrollView(
           controller: _scrollCtl,
           slivers: [
             if (!desk)
@@ -231,7 +231,7 @@ class _TagDetailScreenState extends State<TagDetailScreen> with PagedLoader {
               leading: IconButton(tooltip: 'Quay lại', icon: Icon(Icons.arrow_back_ios_new_rounded, size: 20, color: AppColors.text), onPressed: () => goBack(context)),
             ),
             SliverPadding(
-              padding: desk ? deskPad : const EdgeInsets.fromLTRB(20, 8, 20, 20),
+              padding: desk ? deskPadOf(context) : const EdgeInsets.fromLTRB(20, 8, 20, 20),
               sliver: SliverList(delegate: SliverChildListDelegate([
                 if (desk)
                   DeskHead(

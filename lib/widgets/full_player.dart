@@ -871,7 +871,7 @@ class _FullPlayerState extends State<FullPlayer> with SingleTickerProviderStateM
                               IconButton(
                                 tooltip: _liked ? 'Bỏ yêu thích' : 'Yêu thích',
                                 iconSize: 34,
-                                icon: Icon(_liked ? Icons.favorite_rounded : Icons.favorite_border_rounded, color: _liked ? AppColors.love : Colors.white),
+                                icon: Icon(_liked ? Icons.favorite_rounded : Icons.favorite_border_rounded, color: _liked ? AppColors.love : _PC.textSecondary),
                                 onPressed: () => _handleLove(song),
                               ),
                             ]);
@@ -1095,7 +1095,7 @@ class _FullPlayerState extends State<FullPlayer> with SingleTickerProviderStateM
                                     IconButton(
                                       tooltip: _liked ? 'Bỏ yêu thích' : 'Yêu thích',
                                       iconSize: 30,
-                                      icon: Icon(_liked ? Icons.favorite_rounded : Icons.favorite_border_rounded, color: _liked ? AppColors.love : Colors.white),
+                                      icon: Icon(_liked ? Icons.favorite_rounded : Icons.favorite_border_rounded, color: _liked ? AppColors.love : _PC.textSecondary),
                                       onPressed: () {
                                         HapticFeedback.lightImpact();
                                         _handleLove(song);
@@ -1644,7 +1644,7 @@ class _FullPlayerState extends State<FullPlayer> with SingleTickerProviderStateM
             final artistText = (artists as List).map((a) => a['title'] ?? '').join(', ');
             final thumb = s['thumbnail']?['url'];
             return Dismissible(
-              key: ValueKey('fp-q-${s['id']}-$idx'),
+              key: ObjectKey(s),
               direction: DismissDirection.horizontal,
               background: Container(
                 color: _PC.accent.withValues(alpha: 0.85),
@@ -1660,7 +1660,7 @@ class _FullPlayerState extends State<FullPlayer> with SingleTickerProviderStateM
               ),
               onDismissed: (_) => player.removeFromQueue(idx),
               child: InkWell(
-                onTap: () => player.playAtIndex(idx),
+                onTap: () => player.jumpToIndex(idx),
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   decoration: BoxDecoration(
@@ -1732,34 +1732,8 @@ class _ShuffleButton extends StatelessWidget {
   const _ShuffleButton({required this.active, required this.onTap});
 
   @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: active ? 'Đảo: bật' : 'Đảo: tắt',
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(20),
-        hoverColor: _PC.surfaceHover,
-        child: Padding(
-          padding: const EdgeInsets.all(8),
-          child: Stack(
-            clipBehavior: Clip.none,
-            alignment: Alignment.center,
-            children: [
-              Icon(Icons.shuffle, size: 22, color: active ? _PC.accentLight : _PC.textSecondary),
-              if (active)
-                Positioned(
-                  bottom: -5,
-                  child: Container(
-                    width: 4, height: 4,
-                    decoration: BoxDecoration(color: _PC.accentLight, shape: BoxShape.circle),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      _ModeToggle(icon: Icons.shuffle_rounded, active: active, tooltip: active ? 'Trộn bài: bật' : 'Trộn bài: tắt', onTap: onTap);
 }
 
 class _RepeatButton extends StatelessWidget {
@@ -1768,34 +1742,50 @@ class _RepeatButton extends StatelessWidget {
   const _RepeatButton({required this.mode, required this.onTap});
 
   @override
+  Widget build(BuildContext context) => _ModeToggle(
+        icon: mode == PlayerRepeatMode.one ? Icons.repeat_one_rounded : Icons.repeat_rounded,
+        active: mode != PlayerRepeatMode.off,
+        tooltip: switch (mode) {
+          PlayerRepeatMode.off => 'Lặp: tắt',
+          PlayerRepeatMode.all => 'Lặp: tất cả',
+          PlayerRepeatMode.one => 'Lặp: 1 bài',
+        },
+        onTap: onTap,
+      );
+}
+
+/// Trộn bài / Lặp lại: on = soft round backing + accent icon + a dot below
+/// (Spotify-style), off = plain muted icon. Colour alone was too easy to
+/// misread as "off".
+class _ModeToggle extends StatelessWidget {
+  final IconData icon;
+  final bool active;
+  final String tooltip;
+  final VoidCallback onTap;
+  const _ModeToggle({required this.icon, required this.active, required this.tooltip, required this.onTap});
+
+  @override
   Widget build(BuildContext context) {
-    final active = mode != PlayerRepeatMode.off;
-    final tooltip = mode == PlayerRepeatMode.off ? 'Lặp: tắt' : mode == PlayerRepeatMode.all ? 'Lặp: tất cả' : 'Lặp: 1 bài';
     return Tooltip(
       message: tooltip,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(20),
+        customBorder: const CircleBorder(),
         hoverColor: _PC.surfaceHover,
-        child: Padding(
-          padding: const EdgeInsets.all(8),
+        child: SizedBox(
+          width: 44,
+          height: 44,
           child: Stack(
             clipBehavior: Clip.none,
             alignment: Alignment.center,
             children: [
-              Icon(Icons.repeat, size: 22, color: active ? _PC.accentLight : _PC.textSecondary),
-              if (mode == PlayerRepeatMode.all)
+              if (active)
+                Container(width: 40, height: 40, decoration: BoxDecoration(color: _PC.accentSoft, shape: BoxShape.circle)),
+              Icon(icon, size: 22, color: active ? _PC.accentLight : _PC.textSecondary),
+              if (active)
                 Positioned(
                   bottom: -5,
-                  child: Container(
-                    width: 4, height: 4,
-                    decoration: BoxDecoration(color: _PC.accentLight, shape: BoxShape.circle),
-                  ),
-                ),
-              if (mode == PlayerRepeatMode.one)
-                Positioned(
-                  top: -4, right: -5,
-                  child: Text('1', style: body(TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: _PC.accentLight))),
+                  child: Container(width: 5, height: 5, decoration: BoxDecoration(color: _PC.accentLight, shape: BoxShape.circle)),
                 ),
             ],
           ),

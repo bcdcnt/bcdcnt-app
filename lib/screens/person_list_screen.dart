@@ -261,13 +261,13 @@ class _PersonListScreenState extends State<PersonListScreen> with PagedLoader {
     final tileExtent = 80 + 8 + 2 + ts.scale(14) * 1.35 * 2 + ts.scale(13) * 1.4 + 16;
     final desk = isDesk(context);
     // Grid and pager line up with the desktop page title.
-    final side = desk ? deskPad.left : 20.0;
+    final side = desk ? deskPadOf(context).left : 20.0;
     final count = _list.total > 0 ? '${_formatInt(_list.total)} ${_label.toLowerCase()}' : (!_list.loaded && !_list.failed ? 'Đang tải...' : (_list.failed ? '' : 'Chưa có'));
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: Stack(
         children: [
-          DeskFrame(maxWidth: desk ? 1320 : double.infinity, child: CustomScrollView(
+          DeskFrame(maxWidth: desk ? kDeskMax : double.infinity, child: CustomScrollView(
             controller: _scrollCtl,
             slivers: [
               if (!desk)
@@ -279,7 +279,7 @@ class _PersonListScreenState extends State<PersonListScreen> with PagedLoader {
                 leading: IconButton(tooltip: 'Quay lại', icon: Icon(Icons.arrow_back_ios_new_rounded, size: 20, color: AppColors.text), onPressed: () => goBack(context)),
               ),
               SliverPadding(
-                padding: desk ? EdgeInsets.fromLTRB(deskPad.left, deskPad.top, deskPad.right, 24) : const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                padding: desk ? EdgeInsets.fromLTRB(deskPadOf(context).left, deskPadOf(context).top, deskPadOf(context).right, 24) : const EdgeInsets.fromLTRB(20, 8, 20, 24),
                 sliver: SliverList(delegate: SliverChildListDelegate([
                   if (desk)
                     DeskHead(title: _label, subtitle: count)

@@ -35,6 +35,9 @@ NotificationTarget? notificationRoute(Map notif) {
     final ct = (notif['commentable_type'] ?? router?['commentable_type'])?.toString().toLowerCase();
     final cid = notif['commentable_id'] ?? router?['commentable_id'];
     if (ct != null && cid != null && '$cid'.isNotEmpty) {
+      // A topic: straight to that comment (flashed), not the top of the post.
+      final own = notif['object_id'];
+      if (ct == 'discussion' && own != null && '$own'.isNotEmpty) return (path: '/thao-luan/$cid?binh-luan=$own', extra: null);
       final t = _byType(ct, cid, null);
       if (t != null) return t;
     }

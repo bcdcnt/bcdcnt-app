@@ -13,6 +13,7 @@ import 'services/push.dart';
 import 'services/api.dart';
 import 'services/player.dart';
 import 'services/media_session.dart';
+import 'services/follow_now_playing.dart';
 import 'services/realtime.dart';
 import 'services/theme_provider.dart';
 import 'services/offline_store.dart';
@@ -381,6 +382,8 @@ class _AuthPlayerBridgeState extends State<_AuthPlayerBridge> {
     RadioPresence.instance.bind(player, auth);
     // Lock-screen / Control Center Now Playing card follows this player.
     MediaSession.bind(player);
+    // Cài đặt → "Trang bài hát đi theo bài đang nghe".
+    FollowNowPlaying.bind(player, context.read<ThemeProvider>(), _router);
     // Apply current cached user (if already restored from prefs) immediately.
     player.applyUserSettings(auth.user);
     // Boot the realtime socket — Pusher protocol over a raw WebSocket.
@@ -595,7 +598,7 @@ final _router = GoRouter(
         GoRoute(path: '/bang-xep-hang/:slug', builder: (c, s) => RankingDetailScreen(slug: s.pathParameters['slug']!)),
         GoRoute(path: '/cong-dong/hoat-dong-thanh-vien', builder: (c, s) => const ActivityScreen()),
         GoRoute(path: '/thao-luan', builder: (c, s) => const DiscussionListScreen()),
-        GoRoute(path: '/thao-luan/:id', builder: (c, s) => DiscussionDetailScreen(id: s.pathParameters['id']!)),
+        GoRoute(path: '/thao-luan/:id', builder: (c, s) => DiscussionDetailScreen(id: s.pathParameters['id']!, highlightCommentId: s.uri.queryParameters['binh-luan'])),
         GoRoute(path: '/gioi-thieu', builder: (c, s) => const StaticPageScreen(slug: 'gioi-thieu')),
         GoRoute(path: '/yeu-cau', builder: (c, s) => const StaticPageScreen(slug: 'yeu-cau')),
         // Góp ý now goes to BQT privately through support tickets.

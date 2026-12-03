@@ -1,3 +1,4 @@
+import 'desktop_page.dart' show DeskScope;
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'action_menu.dart' show lastPointerDown;
 import '../services/imgcdn.dart';
@@ -96,7 +97,7 @@ class _DesktopShellState extends State<DesktopShell> {
                   child: Stack(children: [
                     Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                       const _TopBar(),
-                      Expanded(child: MiniPlayerScope(child: widget.child)),
+                      Expanded(child: DeskScope(child: MiniPlayerScope(child: widget.child))),
                     ]),
                     if (open && compact)
                       Positioned(

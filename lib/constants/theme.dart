@@ -36,6 +36,16 @@ class AppColors {
   /// the light accent there (10:1). Fills behind white text keep `accent`.
   static Color get accentFg => isLight ? accent : accentLight;
 
+  /// Backing behind a control that is ON (Trộn bài, Lặp lại, the open
+  /// Lời/Bình luận/Hàng đợi tab): a clearly tinted tone of the set's hue —
+  /// a fixed alpha of the accent read as grey on the light sets.
+  static Color get onSoft {
+    final h = HSLColor.fromColor(accentFg);
+    return isLight
+        ? h.withSaturation(0.62).withLightness(0.91).toColor()
+        : h.withSaturation(0.48).withLightness(0.21).toColor();
+  }
+
   /// Five tones of the set's hue for generated covers / tonal tiles
   /// (for the wine sets ≈ #711313, #8C3B3A, #5A1D1D, #9C5E5C, #3B0F0F).
   static List<Color> get tones => [

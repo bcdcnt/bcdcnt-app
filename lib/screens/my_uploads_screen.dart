@@ -177,7 +177,7 @@ class _MyUploadsScreenState extends State<MyUploadsScreen> {
         RefreshIndicator(
           color: AppColors.accentFg,
           onRefresh: () => _fetch(1),
-          child: DeskFrame(maxWidth: desk ? 1320 : double.infinity, child: CustomScrollView(
+          child: DeskFrame(maxWidth: desk ? kDeskMax : double.infinity, child: CustomScrollView(
             controller: _scrollCtl,
             physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
@@ -193,7 +193,7 @@ class _MyUploadsScreenState extends State<MyUploadsScreen> {
                 ],
               ),
               SliverPadding(
-                padding: desk ? EdgeInsets.fromLTRB(deskPad.left, deskPad.top, deskPad.right, 0) : const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                padding: desk ? EdgeInsets.fromLTRB(deskPadOf(context).left, deskPadOf(context).top, deskPadOf(context).right, 0) : const EdgeInsets.fromLTRB(20, 8, 20, 16),
                 sliver: SliverToBoxAdapter(
                   child: desk
                       ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -226,7 +226,7 @@ class _MyUploadsScreenState extends State<MyUploadsScreen> {
               ),
               if (_loading && desk)
                 SliverPadding(
-                  padding: EdgeInsets.symmetric(horizontal: deskPad.left - 12),
+                  padding: EdgeInsets.symmetric(horizontal: deskPadOf(context).left - 12),
                   sliver: SliverList(delegate: SliverChildBuilderDelegate((_, __) => const SkeletonSongRow(), childCount: 10)),
                 )
               else if (_loading && _items.isEmpty)
@@ -240,9 +240,9 @@ class _MyUploadsScreenState extends State<MyUploadsScreen> {
                   subtitle: 'Bài bạn gửi đóng góp cho thư viện sẽ xuất hiện tại đây.',
                 ))
               else if (desk) ...[
-                SliverPadding(padding: EdgeInsets.symmetric(horizontal: deskPad.left), sliver: const SliverToBoxAdapter(child: _UploadTableHead())),
+                SliverPadding(padding: EdgeInsets.symmetric(horizontal: deskPadOf(context).left), sliver: const SliverToBoxAdapter(child: _UploadTableHead())),
                 SliverPadding(
-                  padding: EdgeInsets.symmetric(horizontal: deskPad.left),
+                  padding: EdgeInsets.symmetric(horizontal: deskPadOf(context).left),
                   sliver: SliverList(delegate: SliverChildBuilderDelegate(
                     (ctx, i) => _UploadRow(upload: _items[i], desk: true),
                     childCount: _items.length,

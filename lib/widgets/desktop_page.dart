@@ -7,16 +7,78 @@ import 'ui.dart' show PillButton;
 /// on one row instead of the colour banner, content capped in width.
 bool isDesk(BuildContext context) => MediaQuery.sizeOf(context).width >= 900;
 
-/// Side padding of a desktop page.
+/// Widest a desktop page's content gets; past it the page stays centred
+/// with even margins (same frame as the home page, 3/12).
+const kDeskMax = 1600.0;
+
+/// Side margin of a desktop page for a content area [w] wide: roomier as
+/// the window grows (same as the home page).
+double deskSide(double w) => w < 900 ? 48 : w < 1300 ? 88 : 144; // canvas B (3/12)
+
+/// Fallback padding outside a [DeskFrame]; inside one use [deskPadOf].
 const deskPad = EdgeInsets.fromLTRB(40, 28, 40, 48);
 
-/// Keeps a desktop page at a readable width, against the left edge.
+/// Padding of a desktop page: [deskSide] either side of the [DeskFrame].
+EdgeInsets deskPadOf(BuildContext context) {
+  final s = deskSideOf(context);
+  return EdgeInsets.fromLTRB(s, deskPad.top, s, deskPad.bottom);
+}
+
+/// Side margin for the page under this context ([deskSide] of the shell's
+/// page area).
+double deskSideOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_DeskScope>()?.side ?? deskPad.left;
+
+/// Put by the desktop shell around the page area so pages can read their
+/// margin ([deskPadOf], [deskSideOf]) while building.
+class DeskScope extends StatelessWidget {
+  final Widget child;
+  const DeskScope({super.key, required this.child});
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, c) => _DeskScope(side: deskSide(c.maxWidth), child: child));
+}
+
+class _DeskScope extends InheritedWidget {
+  final double side;
+  const _DeskScope({required this.side, required super.child});
+  @override
+  bool updateShouldNotify(_DeskScope old) => old.side != side;
+}
+
+/// Frames a desktop page like the home page: fills the width, [deskSide]
+/// margins (the page pads itself with [deskPadOf]), centred past
+/// [maxWidth]. With an infinite [maxWidth] (phone) it adds nothing.
 class DeskFrame extends StatelessWidget {
   final Widget child;
   final double maxWidth;
-  const DeskFrame({super.key, required this.child, this.maxWidth = 1320});
+  const DeskFrame({super.key, required this.child, this.maxWidth = kDeskMax});
   @override
-  Widget build(BuildContext context) => Align(alignment: Alignment.topLeft, child: ConstrainedBox(constraints: BoxConstraints(maxWidth: maxWidth), child: child));
+  Widget build(BuildContext context) {
+    if (!maxWidth.isFinite) return child;
+    final side = deskSideOf(context);
+    return Align(alignment: Alignment.topCenter, child: ConstrainedBox(constraints: BoxConstraints(maxWidth: maxWidth + side * 2), child: child));
+  }
+}
+
+/// Side inset of a desktop page [width] wide: the shell's margin, more once
+/// the content would pass [kDeskMax] so it stays centred.
+double deskInset(BuildContext context, double width) {
+  final side = deskSideOf(context);
+  final centred = (width - kDeskMax) / 2;
+  return centred > side ? centred : side;
+}
+
+/// For pages whose content already pads itself by [inner] on each side
+/// (hero cards, list rows): adds the rest of the page frame around it.
+/// Nothing on a phone.
+class DeskInset extends StatelessWidget {
+  final Widget child;
+  final double inner;
+  const DeskInset({super.key, required this.child, this.inner = 0});
+  @override
+  Widget build(BuildContext context) => !isDesk(context) ? child : LayoutBuilder(builder: (context, c) {
+        final h = (deskInset(context, c.maxWidth) - inner).clamp(0.0, double.infinity);
+        return Padding(padding: EdgeInsets.symmetric(horizontal: h), child: child);
+      });
 }
 
 /// Title · count on the left, actions on the right.

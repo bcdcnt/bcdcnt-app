@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../constants/theme.dart';
 import '../services/api.dart';
+import '../widgets/desktop_page.dart' show deskInset;
 import '../widgets/contribute_card.dart';
 import '../widgets/gap_scroll.dart';
 import '../widgets/ui.dart';
@@ -60,8 +61,9 @@ class _DesktopCommunityScreenState extends State<DesktopCommunityScreen> {
     if (_tab != 0 && _built[0] != null) _built[0] = _pane(0);
     return Material(
       color: AppColors.bg,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(40, 20, 40, 0),
+      // Page frame like the home page (3/12).
+      child: LayoutBuilder(builder: (context, c) => Padding(
+        padding: EdgeInsets.fromLTRB(deskInset(context, c.maxWidth), 20, deskInset(context, c.maxWidth), 0),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Container(
             decoration: BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.border))),
@@ -92,7 +94,7 @@ class _DesktopCommunityScreenState extends State<DesktopCommunityScreen> {
           const SizedBox(height: 16),
           Expanded(child: IndexedStack(index: _tab, children: [for (var i = 0; i < 3; i++) _built[i] ?? const SizedBox.shrink()])),
         ]),
-      ),
+      )),
     );
   }
 }

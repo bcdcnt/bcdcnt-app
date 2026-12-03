@@ -216,7 +216,7 @@ class _StatsScreenState extends State<StatsScreen> {
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: Stack(children: [
-        DeskFrame(maxWidth: desk ? 1320 : double.infinity, child: CustomScrollView(slivers: [
+        DeskFrame(maxWidth: desk ? kDeskMax : double.infinity, child: CustomScrollView(slivers: [
           if (!desk)
           SliverAppBar(
             pinned: true,
@@ -233,7 +233,7 @@ class _StatsScreenState extends State<StatsScreen> {
             SliverFillRemaining(hasScrollBody: false, child: Center(child: OfflineBlock(onRetry: _fetch)))
           else
             SliverPadding(
-              padding: desk ? deskPad : const EdgeInsets.fromLTRB(20, 8, 20, 24),
+              padding: desk ? deskPadOf(context) : const EdgeInsets.fromLTRB(20, 8, 20, 24),
               sliver: SliverList(delegate: SliverChildListDelegate([
                 if (desk) const DeskHead(title: 'Điểm & thống kê'),
                 // Stat cards + streak as a full-width tile below.

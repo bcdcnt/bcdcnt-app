@@ -946,7 +946,7 @@ class _UploadFormScreenState extends State<UploadFormScreen> {
           child: _gap(ws, 18),
         );
     final page = SingleChildScrollView(
-      padding: deskPad,
+      padding: deskPadOf(context),
       child: DeskFrame(
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           DeskHead(title: 'Gửi bài', subtitle: _canDrop ? 'Kéo thả tệp nhạc vào cửa sổ để bắt đầu nhanh' : 'Chọn loại, điền thông tin và tải tệp lên'),

@@ -4,6 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:provider/provider.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_html/flutter_html.dart';
+import '../widgets/desktop_page.dart' show DeskInset;
 import '../widgets/share_card.dart' show showPersonShareSheet;
 import '../constants/theme.dart';
 import '../widgets/ui.dart';
@@ -177,6 +178,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
     if (oldWidget.slug != widget.slug || oldWidget.type != widget.type) {
       _sections.clear();
       _media.clear();
+      _covers = null;
       for (final c in _cfg.sections) {
         _sections[c.key] = const _SectionState();
       }
@@ -604,7 +606,9 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
         backgroundColor: AppColors.bg,
         body: Stack(
           children: [
-            NestedScrollView(
+            // Desktop: page frame like the home page (3/12); the hero card
+            // already insets itself by 32.
+            _deskFrame(NestedScrollView(
               key: _nestedKey,
               headerSliverBuilder: (ctx, _) => [
                 if (MediaQuery.sizeOf(context).width >= 900)
@@ -637,7 +641,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
                   ...visibleMedia.map((m) => _buildMediaTab(m)),
                 ],
               ),
-            ),
+            )),
             if (player.currentSong != null)
               const Positioned(left: 0, right: 0, bottom: 8, child: MiniPlayer()),
           ],
@@ -645,6 +649,8 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
       ),
     );
   }
+
+  Widget _deskFrame(Widget child) => DeskInset(inner: 32, child: child);
 
   Widget _buildMediaTab(_MediaCfg cfg) {
     final state = _media[cfg.key]!;
@@ -879,6 +885,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
             ),
           ),
         );
+    final covers = _heroCovers(first.key);
     Widget stat(String v, String k) => Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
           Text(v, style: display(const TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: Colors.white))),
           Text(k, style: body(const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xCCFFFFFF)))),
@@ -891,12 +898,33 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
           height: 300,
           child: Stack(fit: StackFit.expand, children: [
             Container(color: AppColors.band),
-            if (avatar != null)
+            // Backdrop (canvas Desktop_NgheSi_DauTrang 2A, chốt 3/12): covers
+            // of the most-played songs, tilted and faded, so the portrait is
+            // not shown twice; the portrait as before until they load.
+            if (covers.length >= 3)
+              Positioned(
+                right: -40, top: -60, width: 720,
+                child: IgnorePointer(
+                  child: Transform.rotate(
+                    angle: -0.14,
+                    child: Opacity(
+                      opacity: 0.5,
+                      child: BrandTint(
+                        child: Wrap(spacing: 12, runSpacing: 12, children: [
+                          for (var i = 0; i < 12; i++)
+                            ClipRRect(borderRadius: BorderRadius.circular(12), child: CachedNetworkImage(imageUrl: cdnImg(covers[i % covers.length], 240), width: 150, height: 150, fit: BoxFit.cover, errorWidget: (_, _, _) => const SizedBox(width: 150, height: 150))),
+                        ]),
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            else if (avatar != null)
               Positioned(
                 right: 0, top: 0, bottom: 0, width: 620,
                 child: Opacity(opacity: 0.55, child: BrandTint(child: CachedNetworkImage(imageUrl: cdnImg(avatar, 1000), fit: BoxFit.cover, alignment: const Alignment(0, -0.4)))),
               ),
-            DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(colors: [AppColors.band, AppColors.band.withValues(alpha: 0.70), AppColors.band.withValues(alpha: 0.20)], stops: [0.3, 0.6, 1]))),
+            DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(colors: [AppColors.band, AppColors.band.withValues(alpha: covers.length >= 3 ? 0.80 : 0.70), AppColors.band.withValues(alpha: covers.length >= 3 ? 0.33 : 0.20)], stops: const [0.35, 0.58, 1]))),
             Padding(
               padding: const EdgeInsets.fromLTRB(36, 28, 36, 28),
               child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -940,8 +968,8 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
                       ),
                       ghost('Trộn bài', Icons.shuffle_rounded, canPlay ? () => _playSection(first, shuffle: true) : null),
                       ghost(_followers > 0 ? '$_followers yêu thích' : 'Yêu thích', _following ? Icons.favorite_rounded : Icons.favorite_border_rounded, _toggleFollow, on: _following),
-                      ghost('Chia sẻ', Icons.ios_share_rounded, _share),
-                      if (_canEdit) ghost('Sửa thông tin', Icons.edit_outlined, _edit),
+                      // Chia sẻ / Sửa thông tin in one ⋯ (canvas 1A, chốt 3/12).
+                      _moreMenu(),
                     ]),
                   ]),
                 ),
@@ -958,6 +986,43 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
       ),
     );
   }
+
+  List<String>? _covers;
+
+  /// Covers of the six most-played songs of [key] for the header backdrop,
+  /// kept once found so re-sorting the list doesn't change it.
+  List<String> _heroCovers(String key) {
+    if (_covers != null) return _covers!;
+    final items = (_sections[key]?.items ?? const []).whereType<Map>().toList();
+    if (items.isEmpty) return const [];
+    items.sort((a, b) => ((b['views'] as num?) ?? 0).compareTo((a['views'] as num?) ?? 0));
+    final urls = <String>[];
+    for (final x in items) {
+      final u = '${x['thumbnail']?['url'] ?? ''}';
+      if (u.isNotEmpty && !urls.contains(u)) urls.add(u);
+      if (urls.length == 6) break;
+    }
+    return _covers = urls;
+  }
+
+  /// ⋯ on the desktop header: Chia sẻ, and Sửa thông tin for editors.
+  Widget _moreMenu() => PopupMenuButton<String>(
+        tooltip: 'Thêm',
+        color: AppColors.surfaceLight,
+        position: PopupMenuPosition.under,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        onSelected: (v) => v == 'edit' ? _edit() : _share(),
+        itemBuilder: (_) => [
+          PopupMenuItem(value: 'share', child: Row(children: [Icon(Icons.ios_share_rounded, size: 20, color: AppColors.text), const SizedBox(width: 12), Text('Chia sẻ', style: body(TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.text)))])),
+          if (_canEdit) PopupMenuItem(value: 'edit', child: Row(children: [Icon(Icons.edit_outlined, size: 20, color: AppColors.text), const SizedBox(width: 12), Text('Sửa thông tin', style: body(TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.text)))])),
+        ],
+        child: Container(
+          width: 52,
+          height: 52,
+          decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.16), shape: BoxShape.circle),
+          child: const Icon(Icons.more_horiz_rounded, size: 26, color: Colors.white),
+        ),
+      );
 
   /// Desktop side column next to the song table: songs per year, the
   /// people this one works with most, the start of the bio.

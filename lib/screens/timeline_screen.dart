@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import '../constants/theme.dart';
 import '../services/api.dart';
 import '../services/events.dart';
+import '../widgets/desktop_page.dart' show deskSide, kDeskMax;
 import '../widgets/eras.dart' show kEras, eraAccent, eraBg, eraFg, eraSubFg;
 import '../widgets/song_row.dart';
 import '../widgets/ui.dart';
@@ -181,15 +182,15 @@ class _TimelineScreenState extends State<TimelineScreen> {
     return Material(
       color: AppColors.bg,
       child: LayoutBuilder(builder: (context, c) {
-        final pad = c.maxWidth < 1000 ? 28.0 : 40.0;
+        final pad = deskSide(c.maxWidth); // same frame as the home page (3/12)
         final side = c.maxWidth >= 1100 && _composers.isNotEmpty;
         return SingleChildScrollView(
           controller: _scroll,
           padding: EdgeInsets.fromLTRB(pad, 28, pad, 56),
           child: Align(
-            alignment: Alignment.topLeft,
+            alignment: Alignment.topCenter,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1240),
+              constraints: const BoxConstraints(maxWidth: kDeskMax),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Text('Dòng thời gian', style: display(TextStyle(fontSize: 34, fontWeight: FontWeight.w800, letterSpacing: -0.7, color: AppColors.text))),
                 const SizedBox(height: 6),

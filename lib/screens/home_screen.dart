@@ -905,7 +905,8 @@ class _HomeScreenState extends State<HomeScreen> {
   /// the inline "Phát" CTA on hero spotlight cards.
   void _playSpotlight(Map<String, dynamic> song) {
     final player = context.read<PlayerProvider>();
-    player.playSong(Map<String, dynamic>.from(song));
+    final m = Map<String, dynamic>.from(song);
+    player.playSong(m, [m]);
   }
 
   String _greeting() {
@@ -1576,7 +1577,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                   HoverRevealPlay(
                     size: 140,
-                    onPlay: () => context.read<PlayerProvider>().playSong(Map<String, dynamic>.from(s)),
+                    onPlay: () { final m = Map<String, dynamic>.from(s); context.read<PlayerProvider>().playSong(m, [m]); },
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(12),
                       child: thumb != null
@@ -3615,7 +3616,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   Positioned(
                     right: 6, bottom: 6,
                     child: GestureDetector(
-                      onTap: () => context.read<PlayerProvider>().playSong(s),
+                      onTap: () => context.read<PlayerProvider>().playSong(s, [s]),
                       child: Container(
                         width: 34, height: 34,
                         decoration: BoxDecoration(

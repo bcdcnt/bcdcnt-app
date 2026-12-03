@@ -618,8 +618,9 @@ class _UserDetailScreenState extends State<UserDetailScreen> with TickerProvider
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: Stack(children: [
-        // Banner, tabs and tab bodies share one capped width on desktop.
-        DeskFrame(maxWidth: isDesk(context) ? 1320 : double.infinity, child: NestedScrollView(
+        // Banner, tabs and tab bodies share the page frame on desktop
+        // (they inset themselves by 40).
+        DeskInset(inner: 40, child: NestedScrollView(
           headerSliverBuilder: (ctx, innerBoxScrolled) => [
             SliverAppBar(
               pinned: true,

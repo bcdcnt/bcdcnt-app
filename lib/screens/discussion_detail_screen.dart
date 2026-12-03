@@ -1,5 +1,6 @@
 import '../services/imgcdn.dart';
 import 'package:flutter/material.dart';
+import '../widgets/desktop_page.dart' show deskSideOf;
 import '../widgets/ui.dart' show goBack, OfflineBlock, EmptyBlock, UserAvatar;
 import '../services/friendly_error.dart';
 import 'package:provider/provider.dart';
@@ -26,7 +27,9 @@ class DiscussionDetailScreen extends StatefulWidget {
   final VoidCallback? onChanged;
   /// Called after the topic is deleted; null → go back.
   final VoidCallback? onDeleted;
-  const DiscussionDetailScreen({super.key, required this.id, this.embedded = false, this.onChanged, this.onDeleted});
+  /// A comment to scroll to and flash (from a notification).
+  final String? highlightCommentId;
+  const DiscussionDetailScreen({super.key, required this.id, this.embedded = false, this.onChanged, this.onDeleted, this.highlightCommentId});
 
   @override
   State<DiscussionDetailScreen> createState() => _DiscussionDetailScreenState();
@@ -177,7 +180,7 @@ class _DiscussionDetailScreenState extends State<DiscussionDetailScreen> {
               Divider(color: AppColors.border, height: 1),
               const SizedBox(height: 20),
               // Comments
-              CommentSection(type: 'discussion', id: widget.id, readOnly: _isClosed(d)),
+              CommentSection(type: 'discussion', id: widget.id, readOnly: _isClosed(d), scrollToLatest: true, highlightCommentId: widget.highlightCommentId),
               SizedBox(height: player.currentSong != null ? 90 : 20),
             ])),
           ),
@@ -213,13 +216,13 @@ class _DiscussionDetailScreenState extends State<DiscussionDetailScreen> {
           target: _mainKey,
           skip: _overScrollableSide,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 40),
+            padding: EdgeInsets.symmetric(horizontal: deskSideOf(context)),
             child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisAlignment: MainAxisAlignment.center, children: [
               Flexible(
                 child: ConstrainedBox(
                   key: _mainKey,
                   constraints: const BoxConstraints(maxWidth: 760),
-                  child: CommentSection(type: 'discussion', id: widget.id, readOnly: _isClosed(d), docked: true, sortable: true, lead: _desktopLead(d)),
+                  child: CommentSection(type: 'discussion', id: widget.id, readOnly: _isClosed(d), docked: true, sortable: true, lead: _desktopLead(d), scrollToLatest: true, highlightCommentId: widget.highlightCommentId),
                 ),
               ),
               if (side) ...[

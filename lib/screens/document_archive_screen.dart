@@ -203,7 +203,7 @@ class _DocumentArchiveScreenState extends State<DocumentArchiveScreen> {
       backgroundColor: AppColors.bg,
       body: Stack(
         children: [
-          DeskFrame(maxWidth: desk ? 1320 : double.infinity, child: CustomScrollView(
+          DeskFrame(maxWidth: desk ? kDeskMax : double.infinity, child: CustomScrollView(
             controller: _scrollCtl,
             slivers: [
               if (!desk)
@@ -215,7 +215,7 @@ class _DocumentArchiveScreenState extends State<DocumentArchiveScreen> {
                 leading: IconButton(tooltip: 'Quay lại', icon: Icon(Icons.arrow_back_ios_new_rounded, size: 20, color: AppColors.text), onPressed: () => goBack(context)),
               ),
               SliverPadding(
-                padding: desk ? EdgeInsets.fromLTRB(deskPad.left, deskPad.top, deskPad.right, 0) : const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                padding: desk ? EdgeInsets.fromLTRB(deskPadOf(context).left, deskPadOf(context).top, deskPadOf(context).right, 0) : const EdgeInsets.fromLTRB(20, 8, 20, 16),
                 sliver: SliverToBoxAdapter(child: desk
                   ? DeskHead(title: _cf.label, subtitle: count, eyebrow: 'Tư liệu')
                   : Container(
@@ -258,7 +258,7 @@ class _DocumentArchiveScreenState extends State<DocumentArchiveScreen> {
               else if (_items.isEmpty)
                 SliverToBoxAdapter(child: EmptyBlock(icon: _cf.icon, title: 'Chưa có tư liệu nào'))
               else
-                SliverPadding(padding: EdgeInsets.symmetric(horizontal: desk ? deskPad.left : 20), sliver: _content(desk)),
+                SliverPadding(padding: EdgeInsets.symmetric(horizontal: desk ? deskPadOf(context).left : 20), sliver: _content(desk)),
               SliverToBoxAdapter(child: Column(children: [
                 if (_loadingMore) Padding(padding: const EdgeInsets.symmetric(vertical: 16), child: Center(child: CircularProgressIndicator(color: AppColors.accent, strokeWidth: 2))),
                 SizedBox(height: player.currentSong != null ? 114 : 44),

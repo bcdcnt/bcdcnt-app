@@ -41,10 +41,13 @@ class CommentSection extends StatefulWidget {
   /// Desktop reading column: [lead] (the post itself) and the comments
   /// scroll together, the composer stays docked at the bottom.
   final bool docked;
+  /// Bring the newest comments into view once they load (a topic: its post
+  /// can be long; góp ý 3/12). A [highlightCommentId] wins over it.
+  final bool scrollToLatest;
   final Widget? lead;
   /// "Mới nhất / Cũ nhất / Nhiều thích" beside the heading.
   final bool sortable;
-  const CommentSection({super.key, required this.type, required this.id, this.highlightCommentId, this.onPageChanged, this.readOnly = false, this.subjectTitle, this.compact = false, this.onTotal, this.docked = false, this.lead, this.sortable = false});
+  const CommentSection({super.key, required this.type, required this.id, this.highlightCommentId, this.onPageChanged, this.readOnly = false, this.subjectTitle, this.compact = false, this.onTotal, this.docked = false, this.lead, this.sortable = false, this.scrollToLatest = false});
 
   @override
   State<CommentSection> createState() => _CommentSectionState();
@@ -55,6 +58,8 @@ class _CommentSectionState extends State<CommentSection> {
   final Set<String> _unfolded = {};
   // [sortable]: new / old / likes (Comment.likes is kept by love/unlove).
   String _sort = 'new';
+  final _headKey = GlobalKey();
+  bool _scrolledLatest = false;
   static const _sorts = {'new': 'Mới nhất', 'old': 'Cũ nhất', 'likes': 'Nhiều thích'};
   String get _orderBy => switch (_sort) {
         'old' => '{column: "id", order: ASC}',
@@ -492,6 +497,13 @@ class _CommentSectionState extends State<CommentSection> {
       _searchingHighlight = true;
       _hydrateHighlight();
       return;
+    }
+    if (page == 1 && widget.scrollToLatest && widget.highlightCommentId == null && !_scrolledLatest && _comments.isNotEmpty) {
+      _scrolledLatest = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final ctx = _headKey.currentContext;
+        if (ctx != null) Scrollable.ensureVisible(ctx, duration: const Duration(milliseconds: 420), curve: Curves.easeOutCubic);
+      });
     }
     // No background loading of every page: 10 at a time, more on request
     // ("Xem thêm bình luận"), per the project's page-based rule.
@@ -1121,6 +1133,7 @@ class _CommentSectionState extends State<CommentSection> {
     final heading = <Widget>[
       if (!panel) ...[
         Row(
+          key: _headKey,
           crossAxisAlignment: CrossAxisAlignment.baseline,
           textBaseline: TextBaseline.alphabetic,
           children: [

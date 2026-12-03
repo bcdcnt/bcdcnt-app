@@ -1932,6 +1932,12 @@ class _AppearancePane extends StatelessWidget {
           onChanged: t.setPanelAutoOpen,
         ),
       DeskToggleRow(
+        title: 'Trang bài hát đi theo bài đang nghe',
+        subtitle: desktop ? 'Chuyển bài thì cột giữa mở luôn trang của bài mới' : 'Đang xem trang bài hát mà chuyển bài thì mở luôn trang bài mới',
+        value: t.followNowPlaying,
+        onChanged: t.setFollowNowPlaying,
+      ),
+      DeskToggleRow(
         title: 'Nhuộm ảnh tư liệu màu nâu cũ',
         subtitle: 'Ảnh đen trắng, ảnh mờ hài hoà với màu trang',
         value: t.tintPhotos,

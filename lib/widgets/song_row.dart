@@ -631,23 +631,14 @@ Future<void> showSongActions(BuildContext context, Map<String, dynamic> song, {V
   void toast(String s) => messenger?.showSnackBar(SnackBar(content: Text(s), duration: const Duration(seconds: 2)));
   switch (choice) {
     case 'next':
-      if (player.currentSong == null) {
-        player.playSong(m, [m], 'manual');
-        break;
-      }
-      final q = List<Map<String, dynamic>>.from(player.queue)..removeWhere((s) => sameSong(s, m) && !sameSong(s, player.currentSong));
-      final at = q.indexWhere((s) => sameSong(s, player.currentSong));
-      q.insert(at < 0 ? q.length : at + 1, m);
-      player.setQueue(q);
-      toast('Sẽ phát "${song['title']}" tiếp theo');
+      final idle = player.currentSong == null;
+      player.playNextInQueue(m);
+      if (!idle) toast('Sẽ phát "${song['title']}" tiếp theo');
       break;
     case 'queue':
-      if (player.currentSong == null) {
-        player.playSong(m, [m], 'manual');
-        break;
-      }
-      if (!player.queue.any((s) => sameSong(s, m))) player.setQueue([...player.queue, m]);
-      toast('Đã thêm "${song['title']}" vào danh sách phát');
+      final idle = player.currentSong == null;
+      player.addToQueue(m);
+      if (!idle) toast('Đã thêm "${song['title']}" vào danh sách phát');
       break;
     case 'playlist':
       if (!auth.isAuthenticated) {
