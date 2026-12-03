@@ -297,10 +297,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       backgroundColor: AppColors.bg,
       body: Stack(children: [
         // List up to ~820px; on a wide window a 320px column beside it.
-        DeskFrame(maxWidth: desk ? 1320 : double.infinity, child: _withSide(desk, auth, CustomScrollView(controller: _scrollCtl, slivers: [
+        DeskFrame(maxWidth: desk ? kDeskMax : double.infinity, child: _withSide(desk, auth, CustomScrollView(controller: _scrollCtl, slivers: [
           if (desk)
             SliverPadding(
-              padding: EdgeInsets.fromLTRB(deskPad.left, deskPad.top, deskPad.right, 0),
+              padding: EdgeInsets.fromLTRB(deskPadOf(context).left, deskPadOf(context).top, deskPadOf(context).right, 0),
               sliver: SliverToBoxAdapter(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 DeskHead(title: 'Thông báo', actions: [
                   if (hasUnread || _unreadTotal > 0) PillButton(label: 'Đọc tất cả', icon: Icons.done_all_rounded, height: 44, primary: false, onTap: _markAllRead),
@@ -332,7 +332,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           ),
           if (_loading && _items.isEmpty)
             SliverPadding(
-              padding: EdgeInsets.symmetric(horizontal: desk ? deskPad.left - 12 : 8, vertical: 8),
+              padding: EdgeInsets.symmetric(horizontal: desk ? deskPadOf(context).left - 12 : 8, vertical: 8),
               sliver: SliverList(delegate: SliverChildBuilderDelegate((_, __) => const SkeletonSongRow(), childCount: 8)),
             )
           else if (_failed && _items.isEmpty)
@@ -347,7 +347,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             SliverPadding(
               // Rows have their own 12px inset; desktop lines their text up
               // with the DeskHead title.
-              padding: EdgeInsets.symmetric(horizontal: desk ? deskPad.left - 12 : 20, vertical: desk ? 0 : 8),
+              padding: EdgeInsets.symmetric(horizontal: desk ? deskPadOf(context).left - 12 : 20, vertical: desk ? 0 : 8),
               sliver: SliverList(delegate: SliverChildBuilderDelegate(
                 (ctx, i) {
                   final entry = _grouped[i];
@@ -374,12 +374,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     return LayoutBuilder(builder: (context, c) {
       if (c.maxWidth < 1180) return ConstrainedBox(constraints: const BoxConstraints(maxWidth: 900), child: list);
       return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SizedBox(width: (c.maxWidth - 320 - deskPad.right - 32).clamp(0, 900).toDouble(), child: list),
+        SizedBox(width: (c.maxWidth - 320 - deskPadOf(context).right - 32).clamp(0, 900).toDouble(), child: list),
         const SizedBox(width: 32),
         SizedBox(
           width: 320,
           child: Padding(
-            padding: EdgeInsets.only(top: deskPad.top + 122),
+            padding: EdgeInsets.only(top: deskPadOf(context).top + 122),
             child: auth.hasPermission('manage_upload') ? _pendingCard() : const ContributeCard(),
           ),
         ),

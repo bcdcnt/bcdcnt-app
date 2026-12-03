@@ -663,7 +663,7 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
       body: Stack(children: [
         DeskFrame(
           child: ListView(
-            padding: deskPad.copyWith(bottom: player.currentSong != null ? 110 : 48),
+            padding: deskPadOf(context).copyWith(bottom: player.currentSong != null ? 110 : 48),
             children: [
               band,
               ?desc,

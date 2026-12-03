@@ -477,9 +477,9 @@ class _UploadDetailDesktopState extends State<UploadDetailDesktop> {
           focusNode: _focus,
           autofocus: true,
           child: DeskFrame(
-            maxWidth: 1320,
+            maxWidth: kDeskMax,
             child: ListView(
-              padding: deskPad.copyWith(bottom: player.currentSong != null ? 120 : 48),
+              padding: deskPadOf(context).copyWith(bottom: player.currentSong != null ? 120 : 48),
               children: [
                 _header(),
                 const SizedBox(height: 18),

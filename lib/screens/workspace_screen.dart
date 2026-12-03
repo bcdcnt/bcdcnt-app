@@ -10,6 +10,7 @@ import '../services/auth.dart';
 import '../services/friendly_error.dart';
 import '../services/player.dart';
 import '../services/upload_types.dart';
+import '../widgets/desktop_page.dart' show DeskInset;
 import '../widgets/ui.dart';
 import '../widgets/waveform_player.dart';
 import '../widgets/same_recordings.dart';
@@ -358,7 +359,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('App chưa mở được trang này. Xem trên web.')));
       }
     }
-    return ListView(padding: const EdgeInsets.fromLTRB(36, 24, 36, 40), children: [
+    return DeskInset(inner: 36, child: ListView(padding: const EdgeInsets.fromLTRB(36, 24, 36, 40), children: [
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Expanded(child: Text('BÌNH LUẬN CHỜ DUYỆT · ${name.toUpperCase()} · ${timeago(u['created_at']?.toString()).toUpperCase()}', style: AppText.eyebrow)),
         if (obj != null) ...[
@@ -426,7 +427,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         const SizedBox(width: 12),
         Row(mainAxisSize: MainAxisSize.min, children: [_kbd('J', 'bình luận sau'), const SizedBox(width: 12), _kbd('K', 'bình luận trước')]),
       ]),
-    ]);
+    ]));
   }
 
   Future<String?> _askReason() {
@@ -838,7 +839,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       }
     }
     final songs = (u['songs']?['paginatorInfo']?['total'] as num?)?.toInt();
-    return ListView(padding: const EdgeInsets.fromLTRB(36, 24, 36, 40), children: [
+    return DeskInset(inner: 36, child: ListView(padding: const EdgeInsets.fromLTRB(36, 24, 36, 40), children: [
       Text(eyebrow, style: AppText.eyebrow),
       const SizedBox(height: 6),
       Text(title, style: display(TextStyle(fontSize: 30, height: 1.15, letterSpacing: -0.5, fontWeight: FontWeight.w800, color: AppColors.text))),
@@ -871,7 +872,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         const SizedBox(width: 12),
         Row(mainAxisSize: MainAxisSize.min, children: [_kbd('J', 'tiếp theo'), const SizedBox(width: 12), _kbd('K', 'trước đó')]),
       ]),
-    ]);
+    ]));
   }
 
   Widget _khoTag(String t, Color c) => Text(t, style: body(TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: c)));
@@ -927,7 +928,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       if ('${u['thumbnail']?['url'] ?? ''}'.isNotEmpty) '${u['thumbnail']['url']}',
       ...RegExp(r'<img[^>]+src="([^"]+)"', caseSensitive: false).allMatches('${u['content'] ?? ''}').map((m) => m.group(1)!),
     ];
-    return ListView(padding: const EdgeInsets.fromLTRB(36, 24, 36, 40), children: [
+    return DeskInset(inner: 36, child: ListView(padding: const EdgeInsets.fromLTRB(36, 24, 36, 40), children: [
       Row(children: [
         Expanded(child: Text('BÀI GỬI · ${'${u['user']?['username'] ?? ''}'.toUpperCase()} · ${timeago(u['created_at']?.toString()).toUpperCase()}', style: AppText.eyebrow)),
         _threadChip(u),
@@ -1060,6 +1061,6 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         // J and K wrap together, never split over two lines.
         Row(mainAxisSize: MainAxisSize.min, children: [_kbd('J', 'bài sau'), const SizedBox(width: 12), _kbd('K', 'bài trước')]),
       ]),
-    ]);
+    ]));
   }
 }

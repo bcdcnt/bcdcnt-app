@@ -112,10 +112,10 @@ class _RankingScreenState extends State<RankingScreen> {
       backgroundColor: AppColors.bg,
       appBar: desk ? null : const SubPageBar(title: 'Bảng xếp hạng'),
       body: Stack(children: [
-        DeskFrame(maxWidth: desk ? 1320 : double.infinity, child: ListView(
+        DeskFrame(maxWidth: desk ? kDeskMax : double.infinity, child: ListView(
           // Segmented / ChipStrip / ListItem carry their own 20px side
-          // inset, so desktop adds 20 more to land on deskPad's 40.
-          padding: desk ? EdgeInsets.fromLTRB(20, deskPad.top, 20, 120) : const EdgeInsets.only(bottom: 120),
+          // inset, so desktop adds the rest of the page margin.
+          padding: desk ? EdgeInsets.fromLTRB(deskSideOf(context) - 20, deskPadOf(context).top, deskSideOf(context) - 20, 120) : const EdgeInsets.only(bottom: 120),
           children: [
             if (desk) const Padding(padding: EdgeInsets.symmetric(horizontal: 20), child: DeskHead(title: 'Bảng xếp hạng'))
             else const SizedBox(height: 6),

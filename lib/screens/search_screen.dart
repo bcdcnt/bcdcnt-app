@@ -9,6 +9,7 @@ import '../services/auth.dart';
 import '../services/events.dart';
 import '../services/lunar.dart';
 import '../services/player.dart';
+import '../widgets/desktop_page.dart' show deskSide, kDeskMax;
 import '../widgets/song_row.dart';
 import '../widgets/ui.dart';
 import '../main.dart' show TabReselect;
@@ -702,10 +703,10 @@ class _SearchScreenState extends State<SearchScreen> {
     return ColoredBox(
       color: AppColors.bg,
       child: LayoutBuilder(builder: (context, c) {
-        final pad = c.maxWidth < 1000 ? 28.0 : 40.0;
+        final pad = deskSide(c.maxWidth); // same frame as the home page (3/12)
         Widget frame(Widget child) => Align(
-              alignment: Alignment.topLeft,
-              child: ConstrainedBox(constraints: BoxConstraints(maxWidth: 1240 + pad * 2), child: Padding(padding: EdgeInsets.symmetric(horizontal: pad), child: child)),
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(constraints: BoxConstraints(maxWidth: kDeskMax + pad * 2), child: Padding(padding: EdgeInsets.symmetric(horizontal: pad), child: child)),
             );
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           const SizedBox(height: 24),
@@ -713,9 +714,9 @@ class _SearchScreenState extends State<SearchScreen> {
           if (hasQuery) frame(_deskFilters()),
           Expanded(
             child: Align(
-              alignment: Alignment.topLeft,
+              alignment: Alignment.topCenter,
               child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: 1240 + pad * 2),
+                constraints: BoxConstraints(maxWidth: kDeskMax + pad * 2),
                 child: hasQuery ? _deskResults(pad, c.maxWidth) : _deskEmpty(authed, pad),
               ),
             ),

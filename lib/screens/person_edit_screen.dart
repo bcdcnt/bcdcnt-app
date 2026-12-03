@@ -413,7 +413,7 @@ class _PersonEditScreenState extends State<PersonEditScreen> {
   Widget _desktop() {
     final name = '${_orig['title'] ?? ''}';
     Widget page = SingleChildScrollView(
-      padding: deskPad,
+      padding: deskPadOf(context),
       child: DeskFrame(
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [

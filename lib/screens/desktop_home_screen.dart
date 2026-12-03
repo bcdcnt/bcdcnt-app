@@ -11,6 +11,7 @@ import '../services/auth.dart';
 import '../services/lunar.dart';
 import '../services/player.dart';
 import '../services/radio_presence.dart';
+import '../widgets/desktop_page.dart' show deskSide;
 import '../widgets/anniversary_rail.dart';
 import 'events_screen.dart' show EventSheet;
 import '../widgets/auth_dialogs.dart';
@@ -101,6 +102,9 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
   // Tờ lịch
   List<Map<String, dynamic>> _events = [];
   final Map<String, List<Map<String, dynamic>>> _eventSongs = {};
+  /// Bumped by pull-to-refresh: Cặp song ca, Một bài nhiều giọng and Tri âm
+  /// remount and draw again.
+  int _draw = 0;
   int _eventAt = 0;
   /// Bài hát hôm nay: a slideshow — songs by this week's anniversary
   /// composers first, then random well-loved songs.
@@ -125,10 +129,18 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
   // Every love was played in the last 3 months: _forgotten holds the ones
   // played longest ago.
   bool _forgottenAllHeard = false;
+  // Slot 4 of Dành cho bạn is never empty: until forgottenLoves answers it is
+  // a skeleton; with under 5 loves it becomes "Nghe nhiều tuần này"
+  // (_weekTop: null = loading, [] = failed → hidden).
+  bool _forgottenLoaded = false;
+  List<Map<String, dynamic>>? _weekTop;
   Map<String, dynamic>? _myArtist, _myComposer;
   // Năm tháng: decade → (songs, a well-known title).
   /// (decade, songs, its 3 best-known songs).
   List<(int, int, List<Map<String, dynamic>>)> _decades = [];
+  // Loaded flags: until then the block shows a pulsing box of its size
+  // (rà soát 3/12), so the page doesn't jump when it arrives.
+  bool _decadesDone = false, _storyDone = false, _commentsDone = false;
   /// Songs per year written, for the sparkline in a hovered bar.
   Map<int, int> _yearCounts = {};
   // Mới về kho | Nghe nhiều
@@ -205,7 +217,7 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
     final uid = auth.user?['id']?.toString();
     if (!auth.loading && uid != _personalFor) {
       _personalFor = uid;
-      _forYou = []; _forgotten = []; _myArtist = null; _myComposer = null; _forYouPlayed.clear();
+      _forYou = []; _forgotten = []; _forgottenLoaded = false; _weekTop = null; _myArtist = null; _myComposer = null; _forYouPlayed.clear();
       if (uid != null) _fetchPersonal(auth, uid);
     }
   }
@@ -543,8 +555,24 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
         return at != null && at.isAfter(cutoff);
       });
       final out = _objects(rows);
-      if (mounted && _personalFor == uid) setState(() { _forgotten = out; _forgottenAllHeard = recent; });
-    }).catchError((_) {});
+      if (mounted && _personalFor == uid) setState(() { _forgotten = out; _forgottenAllHeard = recent; _forgottenLoaded = true; });
+      if (out.length < 5) _fetchWeekTop(uid);
+    }).catchError((_) {
+      if (mounted && _personalFor == uid) setState(() => _forgottenLoaded = true);
+      _fetchWeekTop(uid);
+    });
+  }
+
+  /// "Nghe nhiều tuần này": the 30 songs played most across the site in the
+  /// last 7 days — slot 4 when there are under 5 loves to bring back.
+  Future<void> _fetchWeekTop(String uid) async {
+    try {
+      final d = await ApiClient.query('query { statisticListen(period: "week", type: "song", first: 30) { data { object { ... on Song { $_songFields } } } } }');
+      final out = [for (final e in _maps(d['statisticListen']?['data'])) if (e['object'] is Map) {...Map<String, dynamic>.from(e['object']), 'file_type': 'song'}].where(_playable).toList();
+      if (mounted && _personalFor == uid) setState(() => _weekTop = out);
+    } catch (_) {
+      if (mounted && _personalFor == uid) setState(() => _weekTop = []);
+    }
   }
 
   /// One query: how many songs each period has, and its best-known song's cover.
@@ -593,7 +621,10 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
         _yearCounts = years;
         _decades = [for (final y in decs) (y, counts[y]!, _songs(t['d$y']?['data']))];
       });
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _decadesDone = true);
+    }
   }
 
   Future<List<Map<String, dynamic>>> _decadeSongs(int y) async {
@@ -681,7 +712,10 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
           if (mounted && !_storyHover) setState(() => _storyAt = (_storyAt + 1) % _storyList.length);
         });
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _storyDone = true);
+    }
   }
 
   /// The small cards: the three newest comments, three different people.
@@ -698,7 +732,10 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
         if (out.length == 3) break;
       }
       if (mounted) setState(() => _comments = out);
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _commentsDone = true);
+    }
   }
 
   /// Plain text cut at a sentence end (≤ ~220 chars), never mid-word.
@@ -746,13 +783,16 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
     return Material(
       color: AppColors.bg,
       child: LayoutBuilder(builder: (context, c) {
-        final pad = c.maxWidth < 900 ? 28.0 : 40.0;
+        // Roomier side margins (2/12): wider as the window grows.
+        final pad = deskSide(c.maxWidth);
         return SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(pad, 28, pad, 56),
+          // Fills the width; past 1600 the column stays centred with even
+          // margins either side (2/12).
           child: Align(
-            alignment: Alignment.topLeft,
+            alignment: Alignment.topCenter,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1200),
+              constraints: const BoxConstraints(maxWidth: 1600),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Text('${_greeting(now)}${authed && name != null ? ', $name' : ''}', style: display(TextStyle(fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -0.6, color: AppColors.text))),
                 const SizedBox(height: 6),
@@ -766,7 +806,10 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
                 }),
                 ...(authed ? _forYouBlock() : _guestInvite()),
                 const HomeLiveBlock(mobile: false),
-                if (_decades.isNotEmpty) ...[_head('Đi qua năm tháng', action: 'Mở Dòng thời gian', onAction: () => context.push('/dong-thoi-gian')), _decadeChart()],
+                if (!_decadesDone)
+                  ...[_head('Đi qua năm tháng', action: 'Mở Dòng thời gian', onAction: () => context.push('/dong-thoi-gian')), const Skeleton(height: 240, radius: 22)]
+                else if (_decades.isNotEmpty)
+                  ...[_head('Đi qua năm tháng', action: 'Mở Dòng thời gian', onAction: () => context.push('/dong-thoi-gian')), _decadeChart()],
                 const SizedBox(height: 48),
                 LayoutBuilder(builder: (context, cc) {
                   final latest = _latestCol();
@@ -781,14 +824,22 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
                   );
                 }),
                 const HomeCollectionsBlock(mobile: false),
-                if (_storyList.isNotEmpty || _comments.isNotEmpty) ...[_head('Người nghe kể', action: 'Vào Cộng đồng', onAction: () => context.push('/binh-luan')), _stories()],
-                // Ngày này năm xưa | Nghe theo nhạc sĩ side by side; stacked when narrow.
+                if (!_storyDone || !_commentsDone)
+                  ...[_head('Người nghe kể', action: 'Vào Cộng đồng', onAction: () => context.push('/binh-luan')), LayoutBuilder(builder: (context, cc) => Skeleton(height: cc.maxWidth < 900 ? 300 : 330, radius: 24))]
+                else if (_storyList.isNotEmpty || _comments.isNotEmpty)
+                  ...[_head('Người nghe kể', action: 'Vào Cộng đồng', onAction: () => context.push('/binh-luan')), _stories()],
+                // Ngày này năm xưa keeps its column; the one beside it (Nghe
+                // theo nhạc sĩ, then Tri âm) is left empty for now — the owner
+                // is deciding what goes there (2/12). Cặp song ca, Một bài,
+                // nhiều giọng and Tri âm (four cards) follow as boxes of their own.
                 LayoutBuilder(builder: (context, cc) {
                   const anniv = HomeAnnivBlock(mobile: false);
-                  const people = HomeComposersBlock(mobile: false);
-                  if (cc.maxWidth < 900) return const Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [anniv, people]);
-                  return const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(flex: 23, child: anniv), SizedBox(width: 40), Expanded(flex: 20, child: people)]);
+                  if (cc.maxWidth < 900) return const Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [anniv, HomeStoryBlock(mobile: false)]);
+                  return const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(flex: 23, child: anniv), SizedBox(width: 40), Expanded(flex: 20, child: HomeStoryBlock(mobile: false))]);
                 }),
+                HomeDuetsBlock(key: ValueKey('Duets$_draw'), mobile: false),
+                HomeVersionsBlock(key: ValueKey('Versions$_draw'), mobile: false),
+                HomeTriAmBlock(key: ValueKey('TriAm$_draw'), mobile: false),
                 const HomeTopicsBlock(mobile: false),
                 if (_ctv.isNotEmpty) _together(),
               ]),
@@ -802,7 +853,8 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
   // ---------- Phone ----------
   /// Trang chủ on a phone, built for listening (search has its own tab): greeting · Đài ·
   /// Dành cho bạn · Theo năm tháng · Mọi người đang nghe · Nghe nhiều · Tuyển
-  /// tập · Mới về kho · Ngày này năm xưa · Nghe theo nhạc sĩ · Nghe theo chủ đề.
+  /// tập · Mới về kho · Ngày này năm xưa · Cặp song ca · Một bài, nhiều giọng ·
+  /// Tri âm · Nghe theo chủ đề.
   Widget _mobileBuild(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     final authed = auth.isAuthenticated;
@@ -817,6 +869,7 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
         child: RefreshIndicator(
           color: AppColors.accent,
           onRefresh: () async {
+            homeRedraw.value++; // the pair / versions blocks draw again in place
             _top.remove(_periods[_period].$2);
             _latest.remove(_cats[_cat].$2);
             await Future.wait([_fetchTop(_period), _fetchLatest(_cat)]);
@@ -847,7 +900,10 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
             const HomeCollectionsBlock(mobile: true),
             Padding(padding: const EdgeInsets.fromLTRB(20, 32, 20, 0), child: _latestCol()),
             const HomeAnnivBlock(mobile: true),
-            const HomeComposersBlock(mobile: true),
+            const HomeStoryBlock(mobile: true),
+            HomeDuetsBlock(key: ValueKey('Duets$_draw'), mobile: true),
+            HomeVersionsBlock(key: ValueKey('Versions$_draw'), mobile: true),
+            HomeTriAmBlock(key: ValueKey('TriAm$_draw'), mobile: true),
             const HomeTopicsBlock(mobile: true),
           ]),
         ),
@@ -1074,6 +1130,7 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
         duration: const Duration(milliseconds: 300),
         layoutBuilder: (cur, prev) => Stack(alignment: Alignment.topLeft, children: [...prev, ?cur]),
         child: Column(key: ValueKey('${s['id']}'), crossAxisAlignment: CrossAxisAlignment.start, children: [
+      SizedBox(height: _todayBody(), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1094,7 +1151,7 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
               ]),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: body(TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textMuted)),
+              style: body(TextStyle(fontSize: 14, height: 1.35, fontWeight: FontWeight.w600, color: AppColors.textMuted)),
             ),
           ]),
         ),
@@ -1111,6 +1168,7 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
           ]),
         ),
       ],
+      ])),
       const Spacer(),
       Row(children: [
         _playPill('Nghe', playNow),
@@ -1124,6 +1182,14 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
     ]),
     );
   }
+
+  /// Height of [n] lines at [fs] / [h] with the member's text size.
+  double _lh(double fs, double h, int n) => MediaQuery.textScalerOf(context).scale(fs) * h * n + 1;
+
+  /// The text part of a Bài hát hôm nay slide, the same for every slide
+  /// (title 2 lines · byline 2 · the "why" line 2), so the card doesn't
+  /// grow or shrink as the slides turn (rà soát 3/12).
+  double _todayBody() => _lh(24, 1.15, 2) + 4 + _lh(14, 1.35, 2) + 16 + 13 + _lh(14, 1.5, 2);
 
   /// An event coming up within the month, in the song-of-the-day slideshow.
   Widget _eventSlide(SiteEvent e, DateTime now, int n) {
@@ -1140,6 +1206,7 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
           if (n > 1) _dots(n, _todayAt, (i) => setState(() => _todayAt = i)),
         ]),
         const SizedBox(height: 10),
+        SizedBox(height: _todayBody(), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(e.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: display(TextStyle(fontSize: 24, height: 1.15, letterSpacing: -0.4, fontWeight: FontWeight.w800, color: AppColors.text))),
         const SizedBox(height: 4),
         Text('Tuyển tập ${e.songCount} bài', maxLines: 1, overflow: TextOverflow.ellipsis, style: body(TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textMuted))),
@@ -1153,6 +1220,7 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
             Expanded(child: Text(years != null && years > 0 ? '$when · $years năm trước, ngày này' : when, maxLines: 2, overflow: TextOverflow.ellipsis, style: body(TextStyle(fontSize: 14, height: 1.5, fontWeight: FontWeight.w500, color: AppColors.accentFg)))),
           ]),
         ),
+        ])),
         const Spacer(),
         Row(children: [
           _playPill('Nghe', () => _start('event-${e.id}', e.title, () => loadEventSongs(e.id)), busy: _starting == 'event-${e.id}'),
@@ -1419,7 +1487,18 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
           busy: _starting == 'composer',
           onPlay: () => _start('composer', 'Nhạc sĩ ${_myComposer!['title'] ?? ''}', () => _personSongs('composer', '${_myComposer!['slug']}')),
         ),
-      if (_forgotten.length >= 5)
+      if (!_forgottenLoaded || (_forgotten.length < 5 && _weekTop == null))
+        const _MixCardSkeleton()
+      else if (_forgotten.length < 5 && _weekTop!.isNotEmpty)
+        _MixCard(
+          cover: _Mosaic(songs: _weekTop!.take(4).toList()),
+          eyebrow: 'NGHE NHIỀU TUẦN NÀY',
+          title: '${_weekTop!.length} bài cả kho đang nghe',
+          sub: 'Cập nhật mỗi ngày',
+          busy: false,
+          onPlay: () => _play(_weekTop!, 'Nghe nhiều tuần này'),
+        )
+      else if (_forgotten.length >= 5)
         _MixCard(
           cover: _Mosaic(songs: _forgotten.take(4).toList(), sepia: true),
           eyebrow: _forgottenAllHeard ? 'NGHE LẠI BÀI ĐÃ THÍCH' : 'LÂU RỒI CHƯA NGHE',
@@ -1535,7 +1614,7 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
     if (docs) {
       content = _docsList();
     } else if (list == null) {
-      content = Column(children: [for (var i = 0; i < 6; i++) const SkeletonSongRow()]);
+      content = Column(children: [for (var i = 0; i < (widget.mobile ? 5 : 7); i++) const SkeletonSongRow()]);
     } else if (list.isEmpty) {
       content = Padding(padding: const EdgeInsets.symmetric(vertical: 20), child: Text('Chưa tải được, thử lại sau.', style: AppText.bodyText));
     } else {
@@ -1562,7 +1641,7 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
 
   Widget _docsList() {
     final list = _docs?.take(widget.mobile ? 5 : 99).toList();
-    if (list == null) return Column(children: [for (var i = 0; i < 6; i++) const SkeletonSongRow()]);
+    if (list == null) return Column(children: [for (var i = 0; i < (widget.mobile ? 5 : 7); i++) const SkeletonSongRow()]);
     const kinds = {'image': ('Ảnh', Icons.image_outlined), 'audio': ('Âm thanh', Icons.graphic_eq_rounded), 'video': ('Video', Icons.videocam_outlined), 'news': ('Bài viết', Icons.article_outlined), 'sheet': ('Bản nhạc', Icons.library_music_outlined)};
     return Column(children: [
       for (final (i, d) in list.indexed)
@@ -1587,7 +1666,7 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
     final list = _top[p]?.take(widget.mobile ? 5 : 99).toList();
     Widget content;
     if (list == null) {
-      content = Column(children: [for (var i = 0; i < 6; i++) const SkeletonSongRow()]);
+      content = Column(children: [for (var i = 0; i < (widget.mobile ? 5 : 7); i++) const SkeletonSongRow()]);
     } else if (list.isEmpty) {
       content = Padding(padding: const EdgeInsets.symmetric(vertical: 20), child: Text('Chưa có số liệu.', style: AppText.bodyText));
     } else {
@@ -1938,6 +2017,19 @@ class _MixCardState extends State<_MixCard> {
       );
 }
 
+/// Holds a Dành cho bạn slot while its data loads, so the row keeps 4 cards.
+class _MixCardSkeleton extends StatelessWidget {
+  const _MixCardSkeleton();
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (_, c) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Skeleton(height: c.maxWidth * 10 / 16, radius: 16),
+          const SizedBox(height: 8),
+          Skeleton(width: c.maxWidth * 0.6, height: 13, radius: 6),
+        ]),
+      );
+}
+
 /// Four covers in a square grid.
 class _Mosaic extends StatelessWidget {
   final List<Map<String, dynamic>> songs;
@@ -2091,6 +2183,10 @@ class _DecadeBarState extends State<_DecadeBar> {
                     ),
                     child: Stack(clipBehavior: Clip.none, fit: StackFit.expand, children: [
                       if (_hover) Padding(padding: const EdgeInsets.fromLTRB(8, 18, 8, 8), child: _YearSpark(years: widget.years)),
+                      // At rest the same line, fainter and without the peak
+                      // year; bars too short to hold it go without (canvas
+                      // Desktop_NamThang_Duong, cách 1, chốt 2/12).
+                      if (!_hover && widget.height >= 20) Padding(padding: EdgeInsets.fromLTRB(8, widget.height < 50 ? 8 : 12, 8, 6), child: _YearSpark(years: widget.years, faint: true)),
                       if (widget.playing) const Positioned(top: -7, right: 10, child: _PlayingDot()),
                     ]),
                   ),
@@ -2177,7 +2273,10 @@ class _PopSongRowState extends State<_PopSongRow> {
 /// the busiest year named above its peak.
 class _YearSpark extends StatelessWidget {
   final List<(int, int)> years;
-  const _YearSpark({required this.years});
+
+  /// Resting state: half-white line, no peak year.
+  final bool faint;
+  const _YearSpark({required this.years, this.faint = false});
   @override
   Widget build(BuildContext context) {
     if (years.length < 2) return const SizedBox.shrink();
@@ -2185,8 +2284,8 @@ class _YearSpark extends StatelessWidget {
     return LayoutBuilder(builder: (context, c) {
       final x = c.maxWidth * peak.$1 / (years.length - 1);
       return Stack(clipBehavior: Clip.none, children: [
-        Positioned.fill(child: CustomPaint(painter: _SparkPainter([for (final y in years) y.$2.toDouble()]))),
-        if (peak.$2.$2 > 0)
+        Positioned.fill(child: CustomPaint(painter: _SparkPainter([for (final y in years) y.$2.toDouble()], faint: faint))),
+        if (!faint && peak.$2.$2 > 0)
           Positioned(left: (x - 14).clamp(0, c.maxWidth - 28), top: -14, child: Text('${peak.$2.$1}', style: body(const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Colors.white)))),
       ]);
     });
@@ -2195,7 +2294,8 @@ class _YearSpark extends StatelessWidget {
 
 class _SparkPainter extends CustomPainter {
   final List<double> v;
-  _SparkPainter(this.v);
+  final bool faint;
+  _SparkPainter(this.v, {this.faint = false});
   @override
   void paint(Canvas canvas, Size size) {
     final m = v.reduce((a, b) => a > b ? a : b);
@@ -2206,14 +2306,14 @@ class _SparkPainter extends CustomPainter {
       i == 0 ? path.moveTo(p.dx, p.dy) : path.lineTo(p.dx, p.dy);
     }
     canvas.drawPath(path, Paint()
-      ..color = Colors.white
+      ..color = Colors.white.withValues(alpha: faint ? .5 : 1)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.2
+      ..strokeWidth = faint ? 1.8 : 2.2
       ..strokeJoin = StrokeJoin.round);
   }
 
   @override
-  bool shouldRepaint(_SparkPainter o) => o.v != v;
+  bool shouldRepaint(_SparkPainter o) => o.v != v || o.faint != faint;
 }
 
 /// The red dot over the decade of the song playing, breathing slowly.

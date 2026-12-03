@@ -54,7 +54,7 @@ class _SheetListScreenState extends State<SheetListScreen> with PagedLoader {
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: Stack(children: [
-        DeskFrame(maxWidth: desk ? 1320 : double.infinity, child: CustomScrollView(controller: _scrollCtl, slivers: [
+        DeskFrame(maxWidth: desk ? kDeskMax : double.infinity, child: CustomScrollView(controller: _scrollCtl, slivers: [
           if (!desk)
           SliverAppBar(
             pinned: true,
@@ -64,7 +64,7 @@ class _SheetListScreenState extends State<SheetListScreen> with PagedLoader {
             leading: IconButton(tooltip: 'Quay lại', icon: Icon(Icons.arrow_back_ios_new_rounded, size: 20, color: AppColors.text), onPressed: () => goBack(context)),
           ),
           SliverPadding(
-            padding: desk ? deskPad : const EdgeInsets.fromLTRB(20, 8, 20, 16),
+            padding: desk ? deskPadOf(context) : const EdgeInsets.fromLTRB(20, 8, 20, 16),
             sliver: SliverList(delegate: SliverChildListDelegate([
               if (desk)
                 DeskHead(title: 'Bản nhạc', subtitle: count)

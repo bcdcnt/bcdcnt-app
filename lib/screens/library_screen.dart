@@ -5,6 +5,7 @@ import '../constants/theme.dart';
 import '../services/api.dart';
 import '../services/auth.dart';
 import '../services/offline_store.dart';
+import '../widgets/desktop_page.dart' show deskSide, kDeskMax;
 import '../widgets/playlist_cover.dart';
 import '../widgets/auth_dialogs.dart';
 import '../widgets/brand_logo.dart';
@@ -491,14 +492,14 @@ extension _Desktop on _LibraryScreenState {
     return ColoredBox(
       color: AppColors.bg,
       child: LayoutBuilder(builder: (context, c) {
-        final pad = c.maxWidth < 1000 ? 28.0 : 40.0;
+        final pad = deskSide(c.maxWidth); // same frame as the home page (3/12)
         return SingleChildScrollView(
           controller: _scroll,
           padding: EdgeInsets.fromLTRB(pad, 28, pad, 40),
           child: Align(
-            alignment: Alignment.topLeft,
+            alignment: Alignment.topCenter,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1240),
+              constraints: const BoxConstraints(maxWidth: kDeskMax),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [...children, links]),
             ),
           ),

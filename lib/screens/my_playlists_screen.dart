@@ -349,7 +349,7 @@ class _MyPlaylistsScreenState extends State<MyPlaylistsScreen> {
       backgroundColor: AppColors.bg,
       body: Stack(
         children: [
-          DeskFrame(maxWidth: desk ? 1320 : double.infinity, child: CustomScrollView(
+          DeskFrame(maxWidth: desk ? kDeskMax : double.infinity, child: CustomScrollView(
             controller: _scrollCtl,
             slivers: [
               if (!desk)
@@ -371,7 +371,7 @@ class _MyPlaylistsScreenState extends State<MyPlaylistsScreen> {
                 ],
               ),
               SliverPadding(
-                padding: desk ? deskPad : const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                padding: desk ? deskPadOf(context) : const EdgeInsets.fromLTRB(20, 8, 20, 24),
                 sliver: SliverList(delegate: SliverChildListDelegate([
                   if (desk)
                     DeskHead(title: 'Playlist của tôi', subtitle: count, actions: [

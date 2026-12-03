@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_html/flutter_html.dart';
 import '../services/share.dart';
+import '../widgets/desktop_page.dart' show deskInset;
 import '../widgets/share_card.dart';
 import '../constants/theme.dart';
 import '../widgets/ui.dart';
@@ -1091,11 +1092,11 @@ class _SongDetailScreenState extends State<SongDetailScreen> {
                 ],
               ),
 
-              // Desktop: content capped at 1120 and kept to the left, so a
-              // wide window leaves room instead of stretching the page.
+              // Desktop: same frame as the home page (3/12) — fills the
+              // width with the shell's margins, centred past kDeskMax.
               SliverLayoutBuilder(builder: (ctx, c) => SliverPadding(
                 padding: isDesktop
-                    ? EdgeInsets.fromLTRB(40, 20, math.max(40.0, c.crossAxisExtent - 40 - 1120), 0)
+                    ? EdgeInsets.fromLTRB(deskInset(ctx, c.crossAxisExtent), 20, deskInset(ctx, c.crossAxisExtent), 0)
                     : const EdgeInsets.symmetric(horizontal: 20),
                 sliver: SliverList(
                   delegate: SliverChildListDelegate([
@@ -2559,3 +2560,4 @@ class _CreditLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) => table(context, [this]);
 }
+

@@ -127,7 +127,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
         body: Stack(children: [
           DeskFrame(
             child: ListView(
-              padding: deskPad.copyWith(bottom: 120),
+              padding: deskPadOf(context).copyWith(bottom: 120),
               children: [
                 DeskHead(
                   title: 'Đã tải về',
