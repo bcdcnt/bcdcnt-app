@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:go_router/go_router.dart';
+import 'services/web_links.dart';
 import 'package:window_manager/window_manager.dart';
 import 'constants/theme.dart';
 import 'services/auth.dart';
@@ -484,6 +485,11 @@ final _router = GoRouter(
   navigatorKey: rootNavigatorKey,
   initialLocation: _initialLocation(),
   observers: [_AnalyticsObserver()],
+  // A bcdcnt.net link opened from outside (App Links / Universal Links)
+  // arrives as its web path: map it to the matching app screen.
+  redirect: (c, s) => webLinkRedirect(s.uri),
+  // A web page the app has no screen for: land on Home, not an error page.
+  onException: (c, s, router) => router.go('/'),
   routes: [
     ShellRoute(
       builder: (context, state, child) => MainShell(child: child),
@@ -524,12 +530,16 @@ final _router = GoRouter(
             // surfaces like Cảm nhận hay set it. Strip it before
             // passing the rest to the screen as initialSong so we
             // don't pollute the song map with UI hints.
-            final hi = extra?['highlightCommentId']?.toString();
+            // From a web link: ?type=folk (ids overlap across kinds) and
+            // ?comment=<id> for a "#comment-<id>" anchor.
+            final hi = extra?['highlightCommentId']?.toString() ?? s.uri.queryParameters['comment'];
+            final type = s.uri.queryParameters['type'];
             return SongDetailScreen(
               songId: s.pathParameters['id']!,
+              fileType: type ?? 'song',
               initialSong: extra,
               highlightCommentId: hi,
-              scrollToComments: s.uri.queryParameters['binh-luan'] == '1',
+              scrollToComments: s.uri.queryParameters['binh-luan'] == '1' || hi != null,
               autoplay: !restored,
             );
           },
