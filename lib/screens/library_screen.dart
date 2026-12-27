@@ -12,6 +12,7 @@ import '../widgets/brand_logo.dart';
 import '../widgets/ui.dart';
 import '../widgets/listening_profile_card.dart';
 import '../main.dart' show TabReselect;
+import '../widgets/focus_tap.dart';
 
 /// Cá nhân tab (2026-11): everything "của tôi" in one place — the old
 /// Thư viện and Cá nhân tabs merged (route stays /library). Profile card on top, four big tiles,
@@ -180,7 +181,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     label: 'Hồ sơ của tôi',
                     button: true,
                     excludeSemantics: true,
-                    child: GestureDetector(onTap: () => context.push('/user/${user['id']}'), child: UserAvatar(url: user['avatar']?.toString(), name: name, size: 44)),
+                    child: FocusTap(onTap: () => context.push('/user/${user['id']}'), child: UserAvatar(url: user['avatar']?.toString(), name: name, size: 44)),
                   )
                 : null,
             actions: [
@@ -258,6 +259,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   );
                 },
               ),
+            ],
+            // BQT: duyệt bài gửi, bình luận, đổi tên ngay trên điện thoại.
+            if (context.watch<AuthProvider>().hasPermission('manage_upload') || context.watch<AuthProvider>().hasPermission('manage_username')) ...[
+              const GroupLabel('Ban quản trị'),
+              ListItem(icon: Icons.assignment_rounded, title: 'Bàn làm việc', subtitle: 'Duyệt bài gửi, bình luận, đổi tên tài khoản', onTap: () => context.push('/ban-lam-viec')),
             ],
             const GroupLabel('Hoạt động của tôi'),
             ListItem(icon: Icons.chat_bubble_outline_rounded, title: 'Bình luận của tôi', onTap: () => context.push('/binh-luan-cua-toi')),
@@ -397,7 +403,7 @@ extension _Desktop on _LibraryScreenState {
       ];
       children.addAll([
         Row(children: [
-          GestureDetector(onTap: () => context.push('/user/${user['id']}'), child: UserAvatar(url: user['avatar']?.toString(), name: name, size: 76)),
+          FocusTap(onTap: () => context.push('/user/${user['id']}'), child: UserAvatar(url: user['avatar']?.toString(), name: name, size: 76)),
           const SizedBox(width: 18),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

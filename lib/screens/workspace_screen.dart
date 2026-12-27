@@ -1,4 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Platform;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -10,7 +13,7 @@ import '../services/auth.dart';
 import '../services/friendly_error.dart';
 import '../services/player.dart';
 import '../services/upload_types.dart';
-import '../widgets/desktop_page.dart' show DeskInset;
+import '../widgets/desktop_page.dart' show DeskInset, isDesk;
 import '../widgets/ui.dart';
 import '../widgets/waveform_player.dart';
 import '../widgets/same_recordings.dart';
@@ -19,12 +22,14 @@ import '../widgets/same_sheets.dart';
 import '../widgets/upload_thread.dart';
 import '../widgets/upload_video_frame.dart';
 
-/// "Bàn làm việc" (desktop, members with manage_upload): what BQT has to do,
+/// "Bàn làm việc" (BQT: manage_upload, or manage_username for renames): what BQT has to do,
 /// in one place — queues with counts | list | detail. Uploads get the
 /// recording, the details sent checked against the archive, a possible-
 /// duplicate warning and the decision (A duyệt, N chưa chắc, R từ chối);
 /// the other queues (bản nhạc thiếu, tag, yêu cầu, bình luận, mất file)
 /// point at the page to fix. J/K: next/previous everywhere.
+/// On a phone (< 900 wide) the three columns become three steps: queues →
+/// list → one item, with the same decisions (góp ý: duyệt bài trên mobile).
 class WorkspaceScreen extends StatefulWidget {
   /// Queue (and sort) to open on (`/ban-lam-viec?q=no_tag&s=new`), e.g. from the home strip.
   final String? queue;
@@ -40,6 +45,7 @@ const _todo = [
   ('pending', 'Bài gửi chờ duyệt', 'Bài gửi'),
   ('doc_request', 'Xử lý yêu cầu', 'Yêu cầu'),
   ('comment_pending', 'Bình luận chờ duyệt', 'Bình luận'),
+  ('username', 'Đổi tên tài khoản', 'Yêu cầu đổi tên'),
   ('no_year', 'Thiếu năm sáng tác', 'Bản nhạc'),
   ('no_score', 'Thiếu bản nhạc', 'Bản nhạc'),
   ('no_tag', 'Thiếu tag', 'Bản nhạc'),
@@ -63,6 +69,7 @@ const _requestWhere = '{AND: [{column: "is_request", value: 1}, {OR: [{column: "
 /// "Nhờ bạn giúp sức" strip shows the same totals).
 const _noImageWhere = '{column: "image_id", operator: IS_NULL}';
 const _noLyricWhere = '{OR: [{column: "content", operator: IS_NULL}, {column: "content", value: ""}]}';
+const _usernameWhere = '{column: "status", value: "pending"}';
 const _commentObj = '__typename ... on Song { id title } ... on Folk { id title } ... on Instrumental { id title } ... on Poem { id title } ... on Karaoke { id title } ... on Sheet { id title }'
     ' ... on Composer { id title slug } ... on Artist { id title slug } ... on Poet { id title slug } ... on Recomposer { id title slug }'
     ' ... on Document { id title } ... on Discussion { id title } ... on Playlist { id title }';
@@ -73,7 +80,9 @@ const _fileTypes = {'Song': 'song', 'Folk': 'folk', 'Instrumental': 'instrumenta
 
 class _WorkspaceScreenState extends State<WorkspaceScreen> {
   // A link to a queue not listed lands on the uploads.
-  late String _queue = [..._todo, ..._done].any((q) => q.$1 == widget.queue) ? widget.queue! : 'pending';
+  late String _queue = [..._todo, ..._done].any((q) => q.$1 == widget.queue && _allowed(q.$1))
+      ? widget.queue!
+      : (_auth.hasPermission('manage_upload') ? 'pending' : 'username');
   final Map<String, int> _counts = {};
   List<Map<String, dynamic>> _items = [];
   int _sel = 0;
@@ -97,6 +106,24 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   bool get _isComment => _queue == 'doc_request' || _queue == 'comment_pending';
   /// Held comments are approved by those with manage_comment (API @can).
   bool get _canComments => _auth.hasPermission('manage_comment');
+  /// Rename requests are decided by those with manage_username (API @can).
+  bool get _canUsername => _auth.hasPermission('manage_username');
+  bool get _isUsername => _queue == 'username';
+  /// Whether this member may work [k].
+  bool _allowed(String k) => switch (k) {
+        'comment_pending' => _canComments,
+        'username' => _canUsername,
+        _ => _auth.hasPermission('manage_upload'),
+      };
+
+  /// Phone layout: 0 the queues, 1 a queue's list, 2 one item. A link to a
+  /// queue (`?q=username`) opens on its list.
+  late int _step = widget.queue != null && _queue == widget.queue ? 1 : 0;
+  bool get _phone => !isDesk(context);
+  double get _titleSize => _phone ? 23 : 30;
+  double get _labelW => _phone ? 96 : 130;
+  /// Button label with its shortcut, which a phone has no keyboard for.
+  String _k(String label, String key) => _phone ? label : '$label ($key)';
   /// "Bỏ kiểm duyệt tài khoản này khi duyệt" (per comment on screen).
   bool _unmoderate = false;
 
@@ -109,10 +136,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     // Shortcuts listen app-wide while this page is on top, so they keep
     // working when the keyboard focus fell out of the page (a closed panel).
     HardwareKeyboard.instance.addHandler(_onHardwareKey);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _loadCounts();
-      _load();
-    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _start());
     SharedPreferences.getInstance().then((p) {
       final v = p.getBool('workspace_thread_open');
       if (v != null && mounted) setState(() => _threadPref = v);
@@ -128,20 +152,40 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   AuthProvider get _auth => context.read<AuthProvider>();
 
+  /// Opened straight from a link at launch, the session may still be
+  /// loading: wait for it, or the permissions (and every ask) come up empty.
+  Future<void> _start() async {
+    final auth = _auth;
+    if (auth.loading) {
+      final done = Completer<void>();
+      void check() { if (!auth.loading && !done.isCompleted) done.complete(); }
+      auth.addListener(check);
+      await done.future;
+      auth.removeListener(check);
+    }
+    if (!mounted) return;
+    _loadCounts();
+    _load();
+  }
+
   Future<void> _loadCounts() async {
     int n(dynamic v) => (v?['paginatorInfo']?['total'] as num?)?.toInt() ?? 0;
+    final canUploads = _auth.hasPermission('manage_upload');
     final uploads = [for (final k in _uploadQueues) '$k: uploads(first: 1, where: {column: "status", value: "$k"}) { paginatorInfo { total } }'];
     // Two asks: an API without one of the newer filters must not cost the
     // upload counts.
     final others = {
-      'no_year': 'sheets(first: 1, where: $_noYearWhere)',
-      'no_score': 'sheets(first: 1, where: $_noScoreWhere)',
-      'no_tag': 'sheets(first: 1, untagged: true)',
-      'doc_request': 'comments(first: 1, where: $_requestWhere)',
-      'lost_file': 'songs(first: 1, where: {column: "empty_file", value: 1})',
+      if (canUploads) ...{
+        'no_year': 'sheets(first: 1, where: $_noYearWhere)',
+        'no_score': 'sheets(first: 1, where: $_noScoreWhere)',
+        'no_tag': 'sheets(first: 1, untagged: true)',
+        'doc_request': 'comments(first: 1, where: $_requestWhere)',
+        'lost_file': 'songs(first: 1, where: {column: "empty_file", value: 1})',
+        'no_image': 'songs(first: 1, where: $_noImageWhere)',
+        'no_lyric': 'songs(first: 1, where: $_noLyricWhere)',
+      },
       if (_canComments) 'comment_pending': 'pendingComments(first: 1)',
-      'no_image': 'songs(first: 1, where: $_noImageWhere)',
-      'no_lyric': 'songs(first: 1, where: $_noLyricWhere)',
+      if (_canUsername) 'username': 'changeUsernameRequests(first: 1, where: $_usernameWhere)',
     };
     Future<void> ask(Iterable<String> keys, String q) async {
       try {
@@ -152,7 +196,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       } catch (_) {}
     }
     await Future.wait([
-      ask(_uploadQueues, uploads.join(' ')),
+      if (canUploads) ask(_uploadQueues, uploads.join(' ')),
       for (final e in others.entries) ask([e.key], '${e.key}: ${e.value} { paginatorInfo { total } }'),
     ]);
   }
@@ -170,6 +214,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       'no_image' => ('songs', 'songs(first: 40, where: $_noImageWhere, orderBy: [$order]) { data { id title views record_year thumbnail { url } artists(first: 3) $people sheet { year composers(first: 3) $people } } }'),
       'no_lyric' => ('songs', 'songs(first: 40, where: $_noLyricWhere, orderBy: [$order]) { data { id title views record_year thumbnail { url } artists(first: 3) $people sheet { year composers(first: 3) $people } } }'),
       'doc_request' => ('comments', 'comments(first: 40, where: $_requestWhere, orderBy: [$order]) { data { id content created_at request_status user { id username } object { $_commentObj } } }'),
+      'username' => ('changeUsernameRequests', 'changeUsernameRequests(first: 40, where: $_usernameWhere, orderBy: [$order]) { data { id old_username new_username reason status created_at user { id username created_at avatar { url } } } }'),
       'comment_pending' => ('pendingComments', 'pendingComments(first: 40, orderBy: [$order]) { data { id content created_at pending_reason user { id username created_at avatar { url } comments(first: 1) { paginatorInfo { total } } } object { $_commentObj } } }'),
       _ => ('uploads', 'uploads(first: 40, page: 1, where: {column: "status", value: "$queue"}, orderBy: [$order]) { data { $_fields } }'),
     };
@@ -180,6 +225,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         _items = ((d[root]?['data'] ?? []) as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
         _loading = false;
       });
+      // Screenshot/automation hook: BCDCNT_WS_ITEM=0 opens that item of the
+      // list (phone step 3). No-op in normal use.
+      final shot = kIsWeb || !Platform.isMacOS ? null : int.tryParse(Platform.environment['BCDCNT_WS_ITEM'] ?? '');
+      if (shot != null && shot < _items.length) setState(() { _sel = shot; _step = 2; });
       _checkDupes();
     } catch (e) {
       if (mounted && queue == _queue) setState(() => _loading = false);
@@ -187,7 +236,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   }
 
   void _openQueue(String k) {
-    setState(() { _queue = k; _sort = (k == 'no_score' || k == 'no_tag' || k == 'no_year') ? 'views' : 'new'; });
+    setState(() { _queue = k; _step = 1; _sort = (k == 'no_score' || k == 'no_tag' || k == 'no_year') ? 'views' : 'new'; });
     _load();
     _focus.requestFocus();
   }
@@ -257,13 +306,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       );
       if (!mounted) return;
       messenger?.showSnackBar(SnackBar(content: Text('${const {'approve': 'Đã duyệt', 'reject': 'Đã từ chối', 'not_sure': 'Đã chuyển sang Chưa chắc chắn'}[action]} “${u['title'] ?? ''}”'), duration: const Duration(seconds: 2)));
-      setState(() {
-        _items.removeAt(_sel);
-        if (_sel >= _items.length) _sel = _items.length - 1;
-        if (_sel < 0) _sel = 0;
-      });
+      _afterDecision();
       _checkDupes();
-      _loadCounts();
     } catch (e) {
       messenger?.showSnackBar(SnackBar(content: Text(friendlyError(e)), backgroundColor: AppColors.error));
     } finally {
@@ -301,10 +345,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       }
       if (!mounted) return;
       messenger?.showSnackBar(SnackBar(content: Text(approve ? (unmoderate ? 'Đã duyệt và bỏ kiểm duyệt ${u['user']?['username'] ?? ''}' : 'Đã duyệt bình luận') : 'Đã xoá bình luận'), duration: const Duration(seconds: 2)));
+      _afterDecision();
       setState(() {
-        _items.removeAt(_sel);
-        if (_sel >= _items.length) _sel = _items.length - 1;
-        if (_sel < 0) _sel = 0;
         _unmoderate = false;
         // The writer is no longer moderated: their other held comments
         // still wait here (they were held before), but say so less loudly.
@@ -314,12 +356,94 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           }
         }
       });
-      _loadCounts();
     } catch (e) {
       messenger?.showSnackBar(SnackBar(content: Text(friendlyError(e)), backgroundColor: AppColors.error));
     }
     if (mounted) setState(() => _busy = false);
   }
+
+  /// Đổi tên tài khoản: A duyệt, R từ chối with a reason (the member gets it by mail).
+  Future<void> _decideUsername(bool approve) async {
+    final u = _cur;
+    if (u == null || _busy) return;
+    String? reason;
+    if (!approve) {
+      reason = await _askReason(title: 'Lý do không duyệt đổi tên', hint: 'Ví dụ: tên trùng hoặc gần giống thành viên khác, tên không phù hợp…');
+      if (reason == null || !mounted) return;
+    }
+    setState(() => _busy = true);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    try {
+      await _auth.authedMutate(
+        r'mutation($id: ID!, $action: String!, $reason: String) { processChangeUsernameRequest(id: $id, action: $action, reason: $reason) { id status } }',
+        {'id': '${u['id']}', 'action': approve ? 'approve' : 'reject', 'reason': reason ?? ''},
+      );
+      if (!mounted) return;
+      messenger?.showSnackBar(SnackBar(content: Text(approve ? 'Đã đổi “${u['old_username']}” thành “${u['new_username']}”' : 'Đã từ chối đổi tên “${u['old_username']}”'), duration: const Duration(seconds: 2)));
+      _afterDecision();
+    } catch (e) {
+      messenger?.showSnackBar(SnackBar(content: Text(friendlyError(e)), backgroundColor: AppColors.error));
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  /// The item just decided leaves the list; the next one takes its place
+  /// (on a phone, back to the list when none is left).
+  void _afterDecision() {
+    setState(() {
+      _items.removeAt(_sel);
+      if (_sel >= _items.length) _sel = _items.length - 1;
+      if (_sel < 0) _sel = 0;
+      if (_items.isEmpty && _step == 2) _step = 1;
+    });
+    _loadCounts();
+  }
+
+  Widget _usernameDetail(Map<String, dynamic> u) {
+    final user = u['user'] is Map ? u['user'] as Map : const {};
+    final at = DateTime.tryParse('${u['created_at'] ?? ''}');
+    String two(int v) => v.toString().padLeft(2, '0');
+    final when = at == null ? '' : '${two(at.day)}/${two(at.month)}/${at.year} · ${two(at.hour)}:${two(at.minute)}';
+    final joined = DateTime.tryParse('${user['created_at'] ?? ''}')?.year;
+    Widget row(String k, String v) => v.trim().isEmpty
+        ? const SizedBox.shrink()
+        : Container(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.borderSubtle))),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              SizedBox(width: _labelW, child: Text(k, style: body(TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.textMuted)))),
+              Expanded(child: SelectableText(v, style: body(TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.text)))),
+            ]),
+          );
+    return _frame([
+      Text('ĐỔI TÊN TÀI KHOẢN · ${timeago(u['created_at']?.toString()).toUpperCase()}', style: AppText.eyebrow),
+      const SizedBox(height: 6),
+      Text('${u['old_username'] ?? ''} → ${u['new_username'] ?? ''}', style: display(TextStyle(fontSize: _titleSize, height: 1.15, letterSpacing: -0.5, fontWeight: FontWeight.w800, color: AppColors.text))),
+      const SizedBox(height: 16),
+      Row(children: [
+        UserAvatar(url: user['avatar']?['url']?.toString(), name: '${u['old_username'] ?? ''}', size: 40),
+        const SizedBox(width: 12),
+        Expanded(child: Text([if (joined != null) 'Thành viên từ $joined', if (when.isNotEmpty) 'gửi $when'].join(' · '), style: body(TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textMuted)))),
+        TextButton(onPressed: user['id'] == null ? null : () => context.push('/thanh-vien/${user['id']}'), child: const Text('Trang thành viên ›')),
+      ]),
+      const SizedBox(height: 8),
+      row('Tên hiện tại', '${u['old_username'] ?? ''}'),
+      row('Tên mới', '${u['new_username'] ?? ''}'),
+      row('Lý do', '${u['reason'] ?? ''}'.trim().isEmpty ? '(không ghi lý do)' : '${u['reason']}'),
+      const SizedBox(height: 20),
+      Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        PillButton(label: _k('Duyệt', 'A'), icon: Icons.check_rounded, loading: _busy, onTap: () => _decideUsername(true)),
+        PillButton(label: _k('Từ chối', 'R'), icon: Icons.close_rounded, primary: false, onTap: _busy ? null : () => _decideUsername(false)),
+        const SizedBox(width: 12),
+        Row(mainAxisSize: MainAxisSize.min, children: [_kbd('J', 'yêu cầu sau'), const SizedBox(width: 12), _kbd('K', 'yêu cầu trước')]),
+      ]),
+    ]);
+  }
+
+  /// A detail page's scrolling body: desktop margins, or phone ones.
+  Widget _frame(List<Widget> children) => _phone
+      ? ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 140), children: children)
+      : DeskInset(inner: 36, child: ListView(padding: const EdgeInsets.fromLTRB(36, 24, 36, 40), children: children));
 
   /// Detail of a held comment (canvas Desktop_BanLamViec_BinhLuan, chốt 24/11).
   Widget _pendingDetail(Map<String, dynamic> u) {
@@ -340,7 +464,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           padding: const EdgeInsets.symmetric(vertical: 12),
           decoration: BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.borderSubtle))),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            SizedBox(width: 150, child: Text(k, style: body(TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.textMuted)))),
+            SizedBox(width: _labelW, child: Text(k, style: body(TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.textMuted)))),
             Expanded(child: Text(v, style: body(TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.text)))),
           ]),
         );
@@ -359,7 +483,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('App chưa mở được trang này. Xem trên web.')));
       }
     }
-    return DeskInset(inner: 36, child: ListView(padding: const EdgeInsets.fromLTRB(36, 24, 36, 40), children: [
+    return _frame([
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Expanded(child: Text('BÌNH LUẬN CHỜ DUYỆT · ${name.toUpperCase()} · ${timeago(u['created_at']?.toString()).toUpperCase()}', style: AppText.eyebrow)),
         if (obj != null) ...[
@@ -372,7 +496,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         ],
       ]),
       const SizedBox(height: 6),
-      Text('Trong ${obj?['title'] ?? 'bài'}', style: display(TextStyle(fontSize: 30, height: 1.15, letterSpacing: -0.5, fontWeight: FontWeight.w800, color: AppColors.text))),
+      Text('Trong ${obj?['title'] ?? 'bài'}', style: display(TextStyle(fontSize: _titleSize, height: 1.15, letterSpacing: -0.5, fontWeight: FontWeight.w800, color: AppColors.text))),
       if (reason != null) ...[
         const SizedBox(height: 14),
         Align(
@@ -422,23 +546,23 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       ],
       const SizedBox(height: 20),
       Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
-        PillButton(label: 'Duyệt (A)', icon: Icons.check_rounded, loading: _busy, onTap: () => _decideComment(true)),
-        PillButton(label: 'Xoá (R)', icon: Icons.close_rounded, primary: false, onTap: _busy ? null : () => _decideComment(false)),
+        PillButton(label: _k('Duyệt', 'A'), icon: Icons.check_rounded, loading: _busy, onTap: () => _decideComment(true)),
+        PillButton(label: _k('Xoá', 'R'), icon: Icons.close_rounded, primary: false, onTap: _busy ? null : () => _decideComment(false)),
         const SizedBox(width: 12),
         Row(mainAxisSize: MainAxisSize.min, children: [_kbd('J', 'bình luận sau'), const SizedBox(width: 12), _kbd('K', 'bình luận trước')]),
       ]),
-    ]));
+    ]);
   }
 
-  Future<String?> _askReason() {
+  Future<String?> _askReason({String title = 'Lý do không duyệt', String hint = 'Ví dụ: trùng bản thu đã có, chất lượng kém…'}) {
     final c = TextEditingController();
     return showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Lý do không duyệt'),
+        title: Text(title),
         content: SizedBox(
           width: 420,
-          child: TextField(controller: c, autofocus: true, maxLines: 3, decoration: const InputDecoration(hintText: 'Ví dụ: trùng bản thu đã có, chất lượng kém…')),
+          child: TextField(controller: c, autofocus: true, maxLines: 3, decoration: InputDecoration(hintText: hint)),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Huỷ')),
@@ -480,6 +604,11 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     final k = e.logicalKey;
     if (k == LogicalKeyboardKey.keyJ) { _select(_sel + 1); return KeyEventResult.handled; }
     if (k == LogicalKeyboardKey.keyK) { _select(_sel - 1); return KeyEventResult.handled; }
+    if (_isUsername) {
+      if (k == LogicalKeyboardKey.keyA) { _decideUsername(true); return KeyEventResult.handled; }
+      if (k == LogicalKeyboardKey.keyR) { _decideUsername(false); return KeyEventResult.handled; }
+      return KeyEventResult.ignored;
+    }
     if (_queue == 'comment_pending') {
       if (k == LogicalKeyboardKey.keyA) { _decideComment(true); return KeyEventResult.handled; }
       if (k == LogicalKeyboardKey.keyR) { _decideComment(false); return KeyEventResult.handled; }
@@ -495,9 +624,13 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
-    if (!auth.hasPermission('manage_upload')) {
+    if (auth.loading) {
+      return Material(color: AppColors.bg, child: const Center(child: CircularProgressIndicator(strokeWidth: 2.4)));
+    }
+    if (!auth.hasPermission('manage_upload') && !auth.hasPermission('manage_username')) {
       return Material(color: AppColors.bg, child: const EmptyBlock(icon: Icons.lock_outline_rounded, title: 'Chỉ dành cho Ban quản trị', message: 'Bàn làm việc dùng để duyệt bài gửi.'));
     }
+    if (_phone) return _phoneBody();
     return Material(
       color: AppColors.bg,
       child: Focus(
@@ -525,37 +658,14 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                     : ListView.builder(
                         padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
                         itemCount: _items.length,
-                        itemBuilder: (_, i) {
-                          final u = _items[i];
-                          final on = i == _sel;
-                          return Material(
-                            color: on ? AppColors.surface : Colors.transparent,
-                            borderRadius: BorderRadius.circular(12),
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(12),
-                              onTap: () {
-                                _select(i);
-                                _focus.requestFocus();
-                              },
-                              child: Container(
-                                padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
-                                decoration: BoxDecoration(border: Border(left: BorderSide(color: on ? AppColors.wine : Colors.transparent, width: 3))),
-                                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                  if (!_isComment && u['type'] == 'replace')
-                                    ReplaceTitle(upload: u, maxLines: 2, style: body(TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.text)))
-                                  else
-                                    Text(_itemTitle(u), maxLines: 2, overflow: TextOverflow.ellipsis, style: body(TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.text))),
-                                  const SizedBox(height: 2),
-                                  Text(_itemMeta(u), maxLines: 1, overflow: TextOverflow.ellipsis, style: body(TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textMuted))),
-                                ]),
-                              ),
-                            ),
-                          );
-                        },
+                        itemBuilder: (_, i) => _itemTile(i, () {
+                          _select(i);
+                          _focus.requestFocus();
+                        }),
                       )),
             ]),
           ),
-          Expanded(child: _cur == null ? const SizedBox.shrink() : (_isUpload ? _detail(_cur!) : (_queue == 'comment_pending' ? _pendingDetail(_cur!) : _otherDetail(_cur!)))),
+          Expanded(child: _cur == null ? const SizedBox.shrink() : _detailFor(_cur!)),
           if (threadOn && !overlay) _threadColumn(_cur!),
         ]);
           if (!overlay) return row;
@@ -564,6 +674,134 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             Positioned(top: 0, bottom: 0, right: 0, child: Material(elevation: 12, color: AppColors.bg, child: _threadColumn(_cur!))),
           ]);
         }),
+      ),
+    );
+  }
+
+  Widget _detailFor(Map<String, dynamic> u) => _isUpload
+      ? _detail(u)
+      : _queue == 'comment_pending'
+          ? _pendingDetail(u)
+          : (_isUsername ? _usernameDetail(u) : _otherDetail(u));
+
+  /// One row of a queue's list ([i] in [_items]).
+  Widget _itemTile(int i, VoidCallback onTap) {
+    final u = _items[i];
+    final on = !_phone && i == _sel;
+    return Material(
+                                  color: on ? AppColors.surface : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(12),
+                                    onTap: onTap,
+                                    child: Container(
+                                      padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
+                                      decoration: BoxDecoration(border: Border(left: BorderSide(color: on ? AppColors.wine : Colors.transparent, width: 3))),
+                                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                        if (!_isComment && u['type'] == 'replace')
+                                          ReplaceTitle(upload: u, maxLines: 2, style: body(TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.text)))
+                                        else
+                                          Text(_itemTitle(u), maxLines: 2, overflow: TextOverflow.ellipsis, style: body(TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.text))),
+                                        const SizedBox(height: 2),
+                                        Text(_itemMeta(u), maxLines: 1, overflow: TextOverflow.ellipsis, style: body(TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textMuted))),
+                                      ]),
+                                    ),
+                                  ),
+    );
+  }
+
+  /// Phone: queues → list → item, one step on screen at a time; Back goes up a step.
+  Widget _phoneBody() {
+    final queue = [..._todo, ..._done].firstWhere((q) => q.$1 == _queue);
+    final title = switch (_step) { 0 => 'Bàn làm việc', 1 => queue.$2, _ => queue.$3 };
+    final Widget content;
+    if (_step == 0) {
+      content = RefreshIndicator(
+        onRefresh: _loadCounts,
+        child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 140), children: [
+          Padding(padding: const EdgeInsets.fromLTRB(12, 0, 0, 8), child: Text('VIỆC CẦN LÀM', style: body(TextStyle(fontSize: 12, letterSpacing: 0.8, fontWeight: FontWeight.w800, color: AppColors.textMuted)))),
+          for (final (k, label, _) in _todo) if (_allowed(k)) _queueRow(k, label, phone: true),
+          if (_auth.hasPermission('manage_upload')) ...[
+            Padding(padding: const EdgeInsets.fromLTRB(12, 22, 0, 8), child: Text('ĐÃ XỬ LÝ', style: body(TextStyle(fontSize: 12, letterSpacing: 0.8, fontWeight: FontWeight.w800, color: AppColors.textMuted)))),
+            for (final (k, label, _) in _done) _queueRow(k, label, phone: true),
+          ],
+        ]),
+      );
+    } else if (_step == 1) {
+      content = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _listHead(),
+        Expanded(child: _loading
+            ? const Center(child: CircularProgressIndicator(strokeWidth: 2.4))
+            : RefreshIndicator(
+                onRefresh: () async { await _load(); await _loadCounts(); },
+                child: _items.isEmpty
+                    ? ListView(children: [Padding(padding: const EdgeInsets.all(32), child: Center(child: Text('Không còn việc nào ở đây.', style: AppText.bodyText)))])
+                    : ListView.builder(
+                        padding: const EdgeInsets.fromLTRB(12, 4, 12, 140),
+                        itemCount: _items.length,
+                        itemBuilder: (_, i) => _itemTile(i, () {
+                          _select(i);
+                          setState(() => _step = 2);
+                        }),
+                      ),
+              )),
+      ]);
+    } else {
+      content = _cur == null ? const SizedBox.shrink() : _detailFor(_cur!);
+    }
+    return PopScope(
+      canPop: _step == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) setState(() => _step = _step == 2 ? 1 : 0);
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.bg,
+        appBar: AppBar(
+          backgroundColor: AppColors.bg,
+          title: Text(title),
+          leading: IconButton(
+            tooltip: 'Quay lại',
+            icon: Icon(Icons.arrow_back_ios_new_rounded, size: 20, color: AppColors.text),
+            onPressed: () => _step == 0 ? goBack(context) : setState(() => _step = _step == 2 ? 1 : 0),
+          ),
+          actions: [
+            if (_step == 2 && _items.length > 1) ...[
+              IconButton(tooltip: 'Trước', onPressed: _sel > 0 ? () => _select(_sel - 1) : null, icon: const Icon(Icons.chevron_left_rounded)),
+              Center(child: Text('${_sel + 1}/${_items.length}', style: body(TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textMuted)))),
+              IconButton(tooltip: 'Sau', onPressed: _sel < _items.length - 1 ? () => _select(_sel + 1) : null, icon: const Icon(Icons.chevron_right_rounded)),
+            ],
+          ],
+        ),
+        body: content,
+      ),
+    );
+  }
+
+  /// Trao đổi with the sender, as a sheet over the item on a phone.
+  void _openThreadSheet(Map<String, dynamic> u) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: AppColors.bg,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+        child: SizedBox(
+          height: MediaQuery.sizeOf(ctx).height * 0.75,
+          child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 24), children: [
+            Text('Trao đổi · ${u['user']?['username'] ?? ''}', style: display(TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.text))),
+            const SizedBox(height: 8),
+            UploadThread(
+              key: ValueKey('thread-${u['id']}'),
+              uploadId: '${u['id']}',
+              senderId: '${u['user']?['id'] ?? ''}',
+              onSent: () => setState(() {
+                final n = (u['talk']?['paginatorInfo']?['total'] as num?)?.toInt() ?? 0;
+                u['talk'] = {'paginatorInfo': {'total': n + 1}, 'data': [{'user': {'id': context.read<AuthProvider>().user?['id']}}]};
+              }),
+            ),
+          ]),
+        ),
       ),
     );
   }
@@ -586,7 +824,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Padding(padding: const EdgeInsets.fromLTRB(12, 0, 0, 12), child: Text('Việc cần làm', style: display(TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.text)))),
               for (final (k, label, _) in _todo)
-                if (k != 'comment_pending' || _canComments) _queueRow(k, label),
+                if (_allowed(k)) _queueRow(k, label),
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 22, 0, 8),
                 child: Text('ĐÃ XỬ LÝ', style: body(TextStyle(fontSize: 12, letterSpacing: 0.8, fontWeight: FontWeight.w800, color: AppColors.textMuted))),
@@ -599,6 +837,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     'pending': Icons.inbox_rounded, 'no_year': Icons.event_busy_outlined, 'no_score': Icons.library_music_outlined, 'doc_request': Icons.description_outlined,
     'no_tag': Icons.sell_outlined, 'comment_pending': Icons.chat_bubble_outline_rounded, 'lost_file': Icons.music_off_outlined, 'no_image': Icons.hide_image_outlined, 'no_lyric': Icons.subtitles_off_outlined,
     'not_sure': Icons.help_outline_rounded, 'rejected': Icons.close_rounded, 'approved': Icons.check_rounded,
+    'username': Icons.badge_outlined,
   };
 
   /// The queues as a 72px strip of icons with counts (Trao đổi open on a
@@ -643,7 +882,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       decoration: BoxDecoration(border: Border(right: BorderSide(color: AppColors.borderSubtle))),
       child: ListView(children: [
         IconButton(tooltip: 'Đóng Trao đổi, hiện đủ Việc cần làm', onPressed: _toggleThread, icon: Icon(Icons.keyboard_double_arrow_right_rounded, color: AppColors.textMuted)),
-        for (final (k, label, _) in _todo) if (k != 'comment_pending' || _canComments) item(k, label),
+        for (final (k, label, _) in _todo) if (_allowed(k)) item(k, label),
         Padding(padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6), child: Divider(height: 1, color: AppColors.border)),
         for (final (k, label, _) in _done) item(k, label),
       ]),
@@ -682,13 +921,13 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     final n = (u['talk']?['paginatorInfo']?['total'] as num?)?.toInt() ?? 0;
     final last = ((u['talk']?['data'] ?? []) as List).whereType<Map>().firstOrNull;
     final senderLast = last != null && '${last['user']?['id']}' == '${u['user']?['id']}';
-    final on = _threadOn;
+    final on = !_phone && _threadOn;
     return Material(
       color: on ? AppColors.wine : Colors.transparent,
       shape: StadiumBorder(side: BorderSide(color: AppColors.accentFg, width: 1.5)),
       child: InkWell(
         customBorder: const StadiumBorder(),
-        onTap: _toggleThread,
+        onTap: _phone ? () => _openThreadSheet(u) : _toggleThread,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -716,12 +955,12 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       };
 
   /// Waiting for a BQT decision: the count stays red until it is done.
-  bool _urgent(String k) => (k == 'pending' || k == 'comment_pending') && (_counts[k] ?? 0) > 0;
+  bool _urgent(String k) => (k == 'pending' || k == 'comment_pending' || k == 'username') && (_counts[k] ?? 0) > 0;
 
-  Widget _queueRow(String k, String label) => Padding(
+  Widget _queueRow(String k, String label, {bool phone = false}) => Padding(
         padding: const EdgeInsets.only(bottom: 2),
         child: Material(
-          color: k == _queue ? AppColors.accentSoft : Colors.transparent,
+          color: !phone && k == _queue ? AppColors.accentSoft : Colors.transparent,
           borderRadius: BorderRadius.circular(12),
           child: InkWell(
             borderRadius: BorderRadius.circular(12),
@@ -731,17 +970,18 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               padding: const EdgeInsets.symmetric(vertical: 6),
               child: Row(children: [
                 const SizedBox(width: 12),
-                Expanded(child: Text(label, style: body(TextStyle(fontSize: 15, fontWeight: k == _queue ? FontWeight.w800 : FontWeight.w700, color: k == _queue ? AppColors.accentFg : AppColors.text)))),
+                Expanded(child: Text(label, style: body(TextStyle(fontSize: phone ? 16 : 15, fontWeight: !phone && k == _queue ? FontWeight.w800 : FontWeight.w700, color: !phone && k == _queue ? AppColors.accentFg : AppColors.text)))),
                 if (_counts[k] != null)
                   Container(
                     constraints: const BoxConstraints(minWidth: 28),
                     height: 24,
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     alignment: Alignment.center,
-                    decoration: BoxDecoration(color: (k == _queue || _urgent(k)) ? AppColors.wine : (_doneColors(k)?.$1 ?? AppColors.surface), borderRadius: BorderRadius.circular(12)),
-                    child: Text(formatInt(_counts[k]), style: body(TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: (k == _queue || _urgent(k)) ? Colors.white : (_doneColors(k)?.$2 ?? AppColors.textSecondary)))),
+                    decoration: BoxDecoration(color: ((!phone && k == _queue) || _urgent(k)) ? AppColors.wine : (_doneColors(k)?.$1 ?? AppColors.surface), borderRadius: BorderRadius.circular(12)),
+                    child: Text(formatInt(_counts[k]), style: body(TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: ((!phone && k == _queue) || _urgent(k)) ? Colors.white : (_doneColors(k)?.$2 ?? AppColors.textSecondary)))),
                   ),
                 const SizedBox(width: 10),
+                if (phone) ...[Icon(Icons.chevron_right_rounded, color: AppColors.textMuted), const SizedBox(width: 4)],
               ]),
             ),
           ),
@@ -780,11 +1020,15 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   static String _plain(dynamic html) => '${html ?? ''}'.replaceAll(RegExp(r'<br\s*/?>|</p>', caseSensitive: false), ' ').replaceAll(RegExp(r'<[^>]+>'), '').replaceAll('&nbsp;', ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
 
   String _itemTitle(Map<String, dynamic> u) {
+    if (_isUsername) return '${u['old_username'] ?? ''} → ${u['new_username'] ?? ''}';
     if (_isComment) return _plain(u['content']).isEmpty ? '(bình luận trống)' : _plain(u['content']);
     return '${u['title'] ?? '(chưa có tên)'}';
   }
 
   String _itemMeta(Map<String, dynamic> u) {
+    if (_isUsername) {
+      return [timeago(u['created_at']?.toString()), if ('${u['reason'] ?? ''}'.trim().isNotEmpty) _plain(u['reason'])].join(' · ');
+    }
     if (_isSheet) {
       return [_names(u['composers']), '${formatInt((u['views'] as num?)?.toInt() ?? 0)} lượt xem'].where((x) => x.isNotEmpty).join(' · ');
     }
@@ -807,7 +1051,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             padding: const EdgeInsets.symmetric(vertical: 10),
             decoration: BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.borderSubtle))),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              SizedBox(width: 130, child: Text(k, style: body(TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textMuted)))),
+              SizedBox(width: _labelW, child: Text(k, style: body(TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textMuted)))),
               Expanded(child: SelectableText(v, style: body(TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.text)))),
             ]),
           );
@@ -839,10 +1083,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       }
     }
     final songs = (u['songs']?['paginatorInfo']?['total'] as num?)?.toInt();
-    return DeskInset(inner: 36, child: ListView(padding: const EdgeInsets.fromLTRB(36, 24, 36, 40), children: [
+    return _frame([
       Text(eyebrow, style: AppText.eyebrow),
       const SizedBox(height: 6),
-      Text(title, style: display(TextStyle(fontSize: 30, height: 1.15, letterSpacing: -0.5, fontWeight: FontWeight.w800, color: AppColors.text))),
+      Text(title, style: display(TextStyle(fontSize: _titleSize, height: 1.15, letterSpacing: -0.5, fontWeight: FontWeight.w800, color: AppColors.text))),
       const SizedBox(height: 16),
       if (_isComment)
         Container(
@@ -872,12 +1116,12 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         const SizedBox(width: 12),
         Row(mainAxisSize: MainAxisSize.min, children: [_kbd('J', 'tiếp theo'), const SizedBox(width: 12), _kbd('K', 'trước đó')]),
       ]),
-    ]));
+    ]);
   }
 
   Widget _khoTag(String t, Color c) => Text(t, style: body(TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: c)));
 
-  Widget _kbd(String k, String t) => Row(mainAxisSize: MainAxisSize.min, children: [
+  Widget _kbd(String k, String t) => _phone ? const SizedBox.shrink() : Row(mainAxisSize: MainAxisSize.min, children: [
         Container(
           constraints: const BoxConstraints(minWidth: 24),
           height: 24,
@@ -911,9 +1155,16 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         padding: const EdgeInsets.symmetric(vertical: 10),
         decoration: BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.borderSubtle))),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          SizedBox(width: 130, child: Text(k, style: body(TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textMuted)))),
-          Expanded(child: value ?? SelectableText(t, style: body(TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.text)))),
-          if (right != null) ...[const SizedBox(width: 12), right],
+          SizedBox(width: _labelW, child: Text(k, style: body(TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textMuted)))),
+          // Phone: the archive check goes under the value, not beside it.
+          Expanded(child: _phone && right != null
+              ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  value ?? SelectableText(t, style: body(TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.text))),
+                  const SizedBox(height: 4),
+                  right,
+                ])
+              : (value ?? SelectableText(t, style: body(TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.text))))),
+          if (right != null && !_phone) ...[const SizedBox(width: 12), right],
         ]),
       );
     }
@@ -928,16 +1179,16 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       if ('${u['thumbnail']?['url'] ?? ''}'.isNotEmpty) '${u['thumbnail']['url']}',
       ...RegExp(r'<img[^>]+src="([^"]+)"', caseSensitive: false).allMatches('${u['content'] ?? ''}').map((m) => m.group(1)!),
     ];
-    return DeskInset(inner: 36, child: ListView(padding: const EdgeInsets.fromLTRB(36, 24, 36, 40), children: [
+    return _frame([
       Row(children: [
         Expanded(child: Text('BÀI GỬI · ${'${u['user']?['username'] ?? ''}'.toUpperCase()} · ${timeago(u['created_at']?.toString()).toUpperCase()}', style: AppText.eyebrow)),
         _threadChip(u),
       ]),
       const SizedBox(height: 6),
       if (u['type'] == 'replace')
-        ReplaceTitle(upload: u, style: display(TextStyle(fontSize: 30, height: 1.15, letterSpacing: -0.5, fontWeight: FontWeight.w800, color: AppColors.text)))
+        ReplaceTitle(upload: u, style: display(TextStyle(fontSize: _titleSize, height: 1.15, letterSpacing: -0.5, fontWeight: FontWeight.w800, color: AppColors.text)))
       else
-        Text('${u['title'] ?? '(chưa có tên)'}', style: display(TextStyle(fontSize: 30, height: 1.15, letterSpacing: -0.5, fontWeight: FontWeight.w800, color: AppColors.text))),
+        Text('${u['title'] ?? '(chưa có tên)'}', style: display(TextStyle(fontSize: _titleSize, height: 1.15, letterSpacing: -0.5, fontWeight: FontWeight.w800, color: AppColors.text))),
       const SizedBox(height: 16),
       // Thay thế bản thu chất lượng: the recording sent beside the one on the
       // site now, with both technical sheets.
@@ -1047,9 +1298,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       const SizedBox(height: 20),
       Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
         if (!decided) ...[
-          PillButton(label: 'Duyệt (A)', icon: Icons.check_rounded, loading: _busy, onTap: () => _decide('approve')),
-          PillButton(label: 'Chưa chắc (N)', icon: Icons.help_outline_rounded, primary: false, onTap: _busy ? null : () => _decide('not_sure')),
-          PillButton(label: 'Từ chối (R)', icon: Icons.close_rounded, primary: false, onTap: _busy ? null : () => _decide('reject')),
+          PillButton(label: _k('Duyệt', 'A'), icon: Icons.check_rounded, loading: _busy, onTap: () => _decide('approve')),
+          PillButton(label: _k('Chưa chắc', 'N'), icon: Icons.help_outline_rounded, primary: false, onTap: _busy ? null : () => _decide('not_sure')),
+          PillButton(label: _k('Từ chối', 'R'), icon: Icons.close_rounded, primary: false, onTap: _busy ? null : () => _decide('reject')),
         ],
         PillButton(label: 'Sửa thông tin', icon: Icons.edit_outlined, primary: false, onTap: () async {
           final r = await context.push<String>('/bai-gui/${u['id']}');
@@ -1061,6 +1312,6 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         // J and K wrap together, never split over two lines.
         Row(mainAxisSize: MainAxisSize.min, children: [_kbd('J', 'bài sau'), const SizedBox(width: 12), _kbd('K', 'bài trước')]),
       ]),
-    ]));
+    ]);
   }
 }
