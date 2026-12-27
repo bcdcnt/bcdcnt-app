@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
 import 'token_store.dart';
@@ -79,7 +79,7 @@ bool isTokenExpired(String token) {
   } catch (_) { return true; }
 }
 
-class AuthProvider extends ChangeNotifier {
+class AuthProvider extends ChangeNotifier with WidgetsBindingObserver {
   Map<String, dynamic>? _user;
   String? _token;
   String? _refreshToken;
@@ -88,6 +88,16 @@ class AuthProvider extends ChangeNotifier {
   // De-dup parallel refresh attempts so we only hit the API once when many
   // requests notice the token is expired at the same time.
   Future<String?>? _refreshInFlight;
+
+  /// Why the last refresh gave no token: true only when the server answered
+  /// that the refresh token is no good (expired, revoked, reused). A network
+  /// error or timeout leaves it false, and then the session is kept.
+  bool _refreshRejected = false;
+
+  /// The secure store could not be read at startup (locked iPhone, Keystore
+  /// hiccup). The session may exist; read again when the app comes to the
+  /// foreground instead of showing the user as logged out for good.
+  bool _storeUnreadable = false;
 
   /// Bumped on every logout / new login. Async work (token refresh, `me`
   /// fetch) captures the epoch when it starts and drops its result if the
@@ -130,27 +140,48 @@ class AuthProvider extends ChangeNotifier {
       appAccessRevoked = true;
       logout();
     };
+    WidgetsBinding.instance.addObserver(this);
     _restore();
   }
 
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    if (_storeUnreadable && _token == null) {
+      // Started in the background while the store was locked: read again now.
+      _restore();
+    } else if (_token != null && _user != null) {
+      refreshMe();
+    }
+  }
+
   Future<void> _restore() async {
+    final epoch = _epoch;
     final prefs = await SharedPreferences.getInstance();
     final tokens = await TokenStore.read();
+    if (epoch != _epoch) return; // logged in/out meanwhile
+    _storeUnreadable = tokens.failed;
     _token = tokens.access;
     _refreshToken = tokens.refresh;
     final u = prefs.getString('user');
-    if (u != null) _user = jsonDecode(u);
+    if (u != null && _token != null) _user = jsonDecode(u);
     // If token expired, refresh before fetching me; otherwise refresh in background.
     if (_token != null && isTokenExpired(_token!)) {
-      final epoch = _epoch;
       final fresh = await _doRefresh();
-      if (fresh == null && epoch == _epoch) {
-        // Refresh failed — wipe and present logged-out state.
+      if (fresh == null && epoch == _epoch && _refreshRejected) {
+        // The server says this session is over: present logged-out state.
         await _clearStorage();
         _token = null; _refreshToken = null; _user = null;
       } else if (fresh != null) {
         await _fetchMe();
       }
+      // Network error: keep the cached session; the next request refreshes.
     } else if (_token != null) {
       _fetchMe();
     }
@@ -172,8 +203,9 @@ class AuthProvider extends ChangeNotifier {
     _refreshInFlight = completer.future;
     () async {
       final epoch = _epoch;
+      _refreshRejected = false;
       try {
-        if (_refreshToken == null) { completer.complete(null); return; }
+        if (_refreshToken == null) { _refreshRejected = true; completer.complete(null); return; }
         final data = await ApiClient.mutate(refreshTokenMutation, {'refresh_token': _refreshToken});
         // Logged out / switched account while waiting → discard.
         if (epoch != _epoch) { completer.complete(null); return; }
@@ -188,9 +220,17 @@ class AuthProvider extends ChangeNotifier {
           notifyListeners();
           completer.complete(newAccess);
         } else {
+          // Answered without a token: TOKEN_EXPIRED, TOKEN_REUSED,
+          // INVALID_REFRESH_TOKEN, USER_NOT_FOUND. The session is over.
+          _refreshRejected = true;
           completer.complete(null);
         }
-      } catch (_) { completer.complete(null); }
+      } catch (e) {
+        // GraphQL said unauthenticated: over too. Anything else (offline,
+        // timeout, 5xx) says nothing about the session: keep it.
+        _refreshRejected = e is ApiException && e.isUnauthenticated;
+        completer.complete(null);
+      }
       finally { _refreshInFlight = null; }
     }();
     return completer.future;
@@ -427,18 +467,13 @@ class AuthProvider extends ChangeNotifier {
   /// the show_in_app filter (the song a replacement upload targets).
   Future<Map<String, dynamic>> authedQuery(String q, [Map<String, dynamic>? variables, bool allSongs = false]) async {
     final epoch = _epoch;
-    var tok = await _ensureToken();
-    if (tok == null) throw Exception('Phiên đăng nhập đã hết hạn');
+    final tok = await _tokenOrThrow(epoch);
     try {
       return await ApiClient.authedQuery(q, variables, tok, allSongs: allSongs);
     } catch (e) {
       if (_isUnauthenticated(e)) {
         final fresh = await _doRefresh();
-        if (fresh == null) {
-          // Only end the session this request belonged to.
-          if (epoch == _epoch) await logout();
-          throw Exception('Phiên đăng nhập đã hết hạn');
-        }
+        if (fresh == null) throw await _sessionError(epoch);
         return await ApiClient.authedQuery(q, variables, fresh, allSongs: allSongs);
       }
       rethrow;
@@ -449,18 +484,13 @@ class AuthProvider extends ChangeNotifier {
   /// `Unauthenticated` errors (one retry).
   Future<Map<String, dynamic>> authedMutate(String q, Map<String, dynamic>? variables) async {
     final epoch = _epoch;
-    var tok = await _ensureToken();
-    if (tok == null) throw Exception('Phiên đăng nhập đã hết hạn');
+    final tok = await _tokenOrThrow(epoch);
     try {
       return await ApiClient.mutate(q, variables, tok);
     } catch (e) {
       if (_isUnauthenticated(e)) {
         final fresh = await _doRefresh();
-        if (fresh == null) {
-          // Only end the session this request belonged to.
-          if (epoch == _epoch) await logout();
-          throw Exception('Phiên đăng nhập đã hết hạn');
-        }
+        if (fresh == null) throw await _sessionError(epoch);
         return await ApiClient.mutate(q, variables, fresh);
       }
       rethrow;
@@ -480,6 +510,25 @@ class AuthProvider extends ChangeNotifier {
     }
     if (obj['status'] != null && obj['status'] != 'approved') return null;
     return uploadResultRoute(obj['result']?.toString());
+  }
+
+  /// A usable access token for an authed call, refreshing first if needed.
+  Future<String> _tokenOrThrow(int epoch) async {
+    if (_token == null) throw Exception('Phiên đăng nhập đã hết hạn');
+    final tok = await _ensureToken();
+    if (tok == null) throw await _sessionError(epoch);
+    return tok;
+  }
+
+  /// The error for a refresh that gave no token. Logs out only when the
+  /// server rejected the session (and only the session this call belonged
+  /// to); a network failure keeps the user signed in.
+  Future<Exception> _sessionError(int epoch) async {
+    if (!_refreshRejected) {
+      return Exception('Không kết nối được máy chủ, vui lòng kiểm tra mạng rồi thử lại.');
+    }
+    if (epoch == _epoch) await logout();
+    return Exception('Phiên đăng nhập đã hết hạn');
   }
 
   /// Only an expired/invalid session counts — NOT an authorization

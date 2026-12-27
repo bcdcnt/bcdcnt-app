@@ -25,30 +25,67 @@ class TokenStore {
   // plugin's default ("flutter_secure_storage_service") is shared by every
   // Flutter app, so name ours.
   static const _service = 'net.bcdcnt.auth';
+  // iOS: readable from the first unlock after boot. The plugin default
+  // ("unlocked") refuses reads while the phone is locked, and iOS starts the
+  // app in the background for a push (UIBackgroundModes remote-notification)
+  // or audio exactly then: the tokens read as missing and the whole session
+  // ran logged out, so users found themselves signed out when they opened it.
   static const _secure = FlutterSecureStorage(
+    iOptions: IOSOptions(accountName: _service, accessibility: KeychainAccessibility.first_unlock),
+    mOptions: MacOsOptions(accountName: _service),
+  );
+
+  /// Items written by 1.6.0–1.11.x with the default iOS accessibility. The
+  /// plugin puts the accessibility into its queries, so these are invisible
+  /// to [_secure] and are moved over on first read.
+  static const _secureOld = FlutterSecureStorage(
     iOptions: IOSOptions(accountName: _service),
     mOptions: MacOsOptions(accountName: _service),
   );
 
+  static bool get _ios => !kIsWeb && Platform.isIOS;
+
   /// Linux keyrings (libsecret) can pop up an "unlock keyring" dialog.
   static bool get _plain => kIsWeb || Platform.isLinux;
 
-  static Future<({String? access, String? refresh})> read() async {
+  /// The stored tokens. [failed] is true when the secure store could not be
+  /// read at all (e.g. a locked iPhone, a Keystore hiccup): the tokens may
+  /// well exist, so the caller must not treat that as "logged out" for good.
+  static Future<({String? access, String? refresh, bool failed})> read() async {
     final prefs = await SharedPreferences.getInstance();
     final legacyAccess = prefs.getString(_access);
     final legacyRefresh = prefs.getString(_refresh);
-    if (_plain) return (access: legacyAccess, refresh: legacyRefresh);
-    try {
-      final access = await _secure.read(key: _access);
-      final refresh = await _secure.read(key: _refresh);
-      if (access != null || refresh != null) return (access: access, refresh: refresh);
-      if (legacyAccess != null || legacyRefresh != null) {
-        await write(legacyAccess, legacyRefresh);
+    if (_plain) return (access: legacyAccess, refresh: legacyRefresh, failed: false);
+    Object? error;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      if (attempt > 0) await Future<void>.delayed(Duration(milliseconds: 300 * attempt));
+      try {
+        final access = await _secure.read(key: _access);
+        final refresh = await _secure.read(key: _refresh);
+        if (access != null || refresh != null) return (access: access, refresh: refresh, failed: false);
+        if (_ios) {
+          final oldAccess = await _secureOld.read(key: _access);
+          final oldRefresh = await _secureOld.read(key: _refresh);
+          if (oldAccess != null || oldRefresh != null) {
+            // Same service + account is the same keychain item whatever its
+            // accessibility, so the old one has to go before the new is added.
+            await _secureOld.delete(key: _access);
+            await _secureOld.delete(key: _refresh);
+            await write(oldAccess, oldRefresh);
+            return (access: oldAccess, refresh: oldRefresh, failed: false);
+          }
+        }
+        if (legacyAccess != null || legacyRefresh != null) {
+          await write(legacyAccess, legacyRefresh);
+        }
+        return (access: legacyAccess, refresh: legacyRefresh, failed: false);
+      } catch (e) {
+        error = e;
       }
-    } catch (_) {
-      // Secure store unavailable: keep using SharedPreferences.
     }
-    return (access: legacyAccess, refresh: legacyRefresh);
+    debugPrint('TokenStore.read failed: $error');
+    // Tokens a failed write left in SharedPreferences are still good.
+    return (access: legacyAccess, refresh: legacyRefresh, failed: legacyAccess == null && legacyRefresh == null);
   }
 
   /// Saves both tokens; a null [refresh] removes the stored one.
@@ -76,10 +113,21 @@ class TokenStore {
     try {
       await _secure.delete(key: _access);
       await _secure.delete(key: _refresh);
+      if (_ios) {
+        await _secureOld.delete(key: _access);
+        await _secureOld.delete(key: _refresh);
+      }
     } catch (_) {}
   }
 
   static Future<void> _put(String? access, String? refresh) async {
+    if (_ios) {
+      // An item left with the old accessibility blocks adding the new one.
+      try {
+        await _secureOld.delete(key: _access);
+        await _secureOld.delete(key: _refresh);
+      } catch (_) {}
+    }
     access == null ? await _secure.delete(key: _access) : await _secure.write(key: _access, value: access);
     refresh == null ? await _secure.delete(key: _refresh) : await _secure.write(key: _refresh, value: refresh);
   }
