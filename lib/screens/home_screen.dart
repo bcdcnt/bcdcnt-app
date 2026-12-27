@@ -20,6 +20,7 @@ import '../widgets/gallery_lightbox.dart';
 import '../widgets/video_poster.dart';
 import '../widgets/shimmer.dart';
 import '../widgets/login_dialog.dart';
+import '../widgets/focus_tap.dart';
 
 // --- Queries ---
 
@@ -1433,7 +1434,7 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Row(
         children: [
           // Avatar (if logged in) or sun/moon icon, with notifications dot
-          GestureDetector(
+          FocusTap(
             onTap: loggedIn ? () => context.push('/profile') : null,
             child: Stack(
               clipBehavior: Clip.none,
@@ -3615,7 +3616,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   Positioned(
                     right: 6, bottom: 6,
-                    child: GestureDetector(
+                    child: FocusTap(
                       onTap: () => context.read<PlayerProvider>().playSong(s, [s]),
                       child: Container(
                         width: 34, height: 34,

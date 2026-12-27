@@ -8,6 +8,7 @@ import '../constants/theme.dart';
 import '../services/friendly_error.dart';
 import '../services/theme_provider.dart';
 import 'shimmer.dart' show SongListSkeleton;
+import 'focus_tap.dart';
 
 // Shared building blocks of the 2026-11 brand redesign (white + #711313 +
 // #B48988, Montserrat). Screens compose these so headers, chips, buttons and
@@ -360,7 +361,7 @@ class UnderlineTabs extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 20),
           itemCount: labels.length,
           separatorBuilder: (_, __) => const SizedBox(width: 22),
-          itemBuilder: (_, i) => GestureDetector(
+          itemBuilder: (_, i) => FocusTap(
             behavior: HitTestBehavior.opaque,
             onTap: () {
               HapticFeedback.selectionClick();
@@ -639,7 +640,7 @@ class RailCard extends StatelessWidget {
           button: onTap != null,
           label: [title, if (subtitle != null && subtitle!.isNotEmpty) subtitle, if (meta != null && meta!.isNotEmpty) meta].join(', '),
           excludeSemantics: true,
-          child: GestureDetector(
+          child: FocusTap(
           behavior: HitTestBehavior.opaque,
           onTap: onTap == null
               ? null
@@ -715,7 +716,7 @@ class PersonBubble extends StatelessWidget {
       onTap: onTap,
       child: SizedBox(
       width: size,
-      child: GestureDetector(
+      child: FocusTap(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Column(

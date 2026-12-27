@@ -18,6 +18,7 @@ import '../widgets/mini_player.dart';
 import '../widgets/comment_section.dart';
 import '../widgets/waveform_player.dart';
 import '../widgets/keep_awake.dart';
+import '../widgets/focus_tap.dart';
 
 class DocumentDetailScreen extends StatefulWidget {
   final String id;
@@ -200,7 +201,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                   child: Semantics(
                     button: true,
                     label: 'Phóng to ảnh',
-                    child: GestureDetector(
+                    child: FocusTap(
                       onTap: () => _openImage(d['thumbnail']['url'].toString()),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(14),

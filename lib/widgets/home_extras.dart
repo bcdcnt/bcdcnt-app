@@ -12,6 +12,7 @@ import '../services/player.dart';
 import 'anniversary_rail.dart';
 import 'song_row.dart' show SongCover, playOrOpen, songByline;
 import 'ui.dart';
+import 'focus_tap.dart';
 
 // Five more blocks for Trang chủ, phone and desktop alike (canvas
 // Main_ThemKhoi / Desktop_TrangChu_ThemKhoi, chốt 25/11): Mọi người đang
@@ -104,7 +105,7 @@ class _PlayDot extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(
         button: true,
         label: 'Phát',
-        child: GestureDetector(
+        child: FocusTap(
           onTap: onTap,
           child: Container(
             width: size,
@@ -568,7 +569,7 @@ class _HomeTopicsBlockState extends State<HomeTopicsBlock> with _Starter {
             Semantics(
               button: true,
               label: 'Phát $name',
-              child: GestureDetector(
+              child: FocusTap(
                 onTap: () => start(key, name, () => _songsOf(t)),
                 child: Container(
                   width: widget.mobile ? 34 : 38,
@@ -760,7 +761,7 @@ class _PairFaces extends StatelessWidget {
           label: name,
           child: MouseRegion(
             cursor: SystemMouseCursors.click,
-            child: GestureDetector(onTap: () => context.push('$path$slug'), child: w),
+            child: FocusTap(onTap: () => context.push('$path$slug'), child: w),
           ),
         );
       }
@@ -797,7 +798,7 @@ class _TriAmFaces extends StatelessWidget {
       label: '${p['title'] ?? ''}',
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
-        child: GestureDetector(onTap: () => context.push('$path$slug'), child: child),
+        child: FocusTap(onTap: () => context.push('$path$slug'), child: child),
       ),
     );
   }
@@ -1552,7 +1553,7 @@ class _VoiceCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          GestureDetector(
+          FocusTap(
             onTap: onTap,
             child: MouseRegion(
               cursor: SystemMouseCursors.click,

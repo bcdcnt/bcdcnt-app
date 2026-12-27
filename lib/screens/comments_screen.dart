@@ -11,6 +11,7 @@ import '../widgets/song_row.dart' show playOrOpen;
 import '../widgets/top_members_rail.dart';
 import '../widgets/ui.dart';
 import '../main.dart' show TabReselect;
+import '../widgets/focus_tap.dart';
 
 const _objFields = '''
           __typename
@@ -371,7 +372,7 @@ class CommentTile extends StatelessWidget {
             button: userId != null,
             label: userId != null ? 'Trang của $name' : null,
             excludeSemantics: userId != null,
-            child: GestureDetector(
+            child: FocusTap(
               onTap: userId != null ? openUser : null,
               child: UserAvatar(url: user?['avatar']?['url']?.toString(), name: name, size: 40),
             ),
@@ -382,7 +383,7 @@ class CommentTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(children: [
-                  Flexible(child: GestureDetector(
+                  Flexible(child: FocusTap(
                     onTap: userId != null ? openUser : null,
                     child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: body(TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.text))),
                   )),

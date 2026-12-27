@@ -2,6 +2,9 @@ package net.bcdcnt.bcdcnt_flutter
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.UiModeManager
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -27,6 +30,15 @@ class MainActivity : AudioServiceActivity() {
             }
             startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             result.success(null)
+        }
+        // "bcdcnt/device": isTv — Android TV / Google TV, driven by a remote.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "bcdcnt/device").setMethodCallHandler { call, result ->
+            if (call.method != "isTv") return@setMethodCallHandler result.notImplemented()
+            val ui = getSystemService(UiModeManager::class.java)
+            result.success(
+                ui?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
+                    packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+            )
         }
     }
 

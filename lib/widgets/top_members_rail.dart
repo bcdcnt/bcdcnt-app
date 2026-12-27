@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import '../constants/theme.dart';
 import '../services/api.dart';
 import 'ui.dart';
+import 'focus_tap.dart';
 
 /// "Thành viên tiêu biểu": the members who gave most to the archive
 /// (points from approved uploads, stories, lyrics…). Lives in Cộng đồng ›
@@ -55,7 +56,7 @@ class _TopMembersRailState extends State<TopMembersRail> {
             button: true,
             excludeSemantics: true,
             label: 'Thành viên ${m['username']}, hạng $rank, ${formatViews(pts)} điểm',
-            child: GestureDetector(
+            child: FocusTap(
               onTap: () => context.push('/user/${m['id']}'),
               child: SizedBox(
                 width: 76,

@@ -20,6 +20,7 @@ import '../widgets/eras.dart';
 import '../widgets/home_extras.dart';
 import '../widgets/song_row.dart';
 import '../widgets/ui.dart';
+import '../widgets/focus_tap.dart';
 
 // Trang chủ desktop (canvas "Desktop · Trang chủ", chốt 11/11/2026): nghe là
 // chính, hoài cổ chỉ điểm xuyết. Lời chào + một câu về kho · Tờ lịch (sự kiện
@@ -992,7 +993,7 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
       // picture take that place (the date sits in the eyebrow instead).
       child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
         if (_events.isNotEmpty)
-          GestureDetector(
+          FocusTap(
             onTap: () => context.push('/su-kien'),
             child: MouseRegion(cursor: SystemMouseCursors.click, child: _CalendarSheet(weekday: _weekdays[now.weekday - 1], day: now.day, month: now.month, year: now.year, lunar: '${lunar.label.replaceAll(' âm lịch', '')}\nnăm ${_canChi(lunar.year)}')),
           )
@@ -1002,7 +1003,7 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
             child: Builder(builder: (_) {
               final a = _todayList.isEmpty ? null : _todayList[_todayAt % _todayList.length].$2;
               if ((_todayList.isEmpty ? null : _todayList[_todayAt % _todayList.length].$1['__event']) case final SiteEvent e) {
-                return GestureDetector(
+                return FocusTap(
                   key: ValueKey('event-${e.id}'),
                   onTap: () => context.push('/su-kien?id=${e.id}'),
                   child: MouseRegion(cursor: SystemMouseCursors.click, child: EventSheet(day: e.day, month: e.month, year: e.year, size: 176)),
@@ -1137,7 +1138,7 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
             // The title plays it too, like the Nghe button.
             MouseRegion(
               cursor: SystemMouseCursors.click,
-              child: GestureDetector(
+              child: FocusTap(
                 onTap: playNow,
                 child: Text('${s['title'] ?? ''}', maxLines: 2, overflow: TextOverflow.ellipsis, style: display(TextStyle(fontSize: 24, height: 1.15, letterSpacing: -0.4, fontWeight: FontWeight.w800, color: AppColors.text))),
               ),
@@ -1234,7 +1235,7 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
   /// Slideshow dots: the current one a longer wine pill; tap to jump.
   Widget _dots(int n, int at, ValueChanged<int> go, {Color? on}) => Row(mainAxisSize: MainAxisSize.min, children: [
         for (var i = 0; i < n; i++)
-          GestureDetector(
+          FocusTap(
             onTap: () => go(i),
             child: MouseRegion(
               cursor: SystemMouseCursors.click,
@@ -1354,7 +1355,7 @@ class _DesktopHomeScreenState extends State<DesktopHomeScreen> {
           ]),
         ),
         if (!big) const SizedBox(height: 12),
-        GestureDetector(
+        FocusTap(
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
           child: SizedBox(
@@ -1974,7 +1975,7 @@ class _MixCardState extends State<_MixCard> {
   Widget build(BuildContext context) => MouseRegion(
         onEnter: (_) => setState(() => _hover = true),
         onExit: (_) => setState(() => _hover = false),
-        child: GestureDetector(
+        child: FocusTap(
           onTap: widget.onPlay,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             AspectRatio(
@@ -2159,7 +2160,7 @@ class _DecadeBarState extends State<_DecadeBar> {
         onEnter: (_) => _enter(),
         onExit: (_) => _leave(),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          GestureDetector(
+          FocusTap(
             onTap: widget.onTap,
             child: SizedBox(
               height: 172,
@@ -2195,13 +2196,13 @@ class _DecadeBarState extends State<_DecadeBar> {
             ),
           ),
           const SizedBox(height: 12),
-          GestureDetector(onTap: widget.onTap, child: Text(widget.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: body(TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.text)))),
+          FocusTap(onTap: widget.onTap, child: Text(widget.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: body(TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.text)))),
           const SizedBox(height: 8),
           SizedBox(
             height: 34,
             child: song == null
                 ? null
-                : GestureDetector(
+                : FocusTap(
                     onTap: () => widget.onPlaySong([song], 0),
                     child: Row(children: [
                       MouseRegion(
@@ -2242,7 +2243,7 @@ class _PopSongRowState extends State<_PopSongRow> {
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
+      child: FocusTap(
         onTap: widget.onTap,
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 4),
@@ -2363,7 +2364,7 @@ class _EraBand extends StatelessWidget {
                 left: x(e.from) + 1, width: x(e.toYear) - x(e.from) - 2, top: 0, height: 30,
                 child: MouseRegion(
                   cursor: SystemMouseCursors.click,
-                  child: GestureDetector(
+                  child: FocusTap(
                     onTap: () => onTap(e),
                     child: Tooltip(
                       message: '${e.title} · ${e.years}',

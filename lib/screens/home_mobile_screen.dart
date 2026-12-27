@@ -13,6 +13,7 @@ import '../widgets/ui.dart';
 import '../widgets/anniversary_rail.dart';
 import '../services/lunar.dart';
 import '../main.dart' show TabReselect;
+import '../widgets/focus_tap.dart';
 
 export '../widgets/song_row.dart' show playOrOpen;
 
@@ -904,7 +905,7 @@ class _PickCarouselState extends State<_PickCarousel> {
                   label: '${widget.label}: ${s['title'] ?? ''}${comp.isNotEmpty ? ', $comp' : ''}',
                   hint: 'Chạm để nghe',
                   excludeSemantics: true,
-                  child: GestureDetector(
+                  child: FocusTap(
                   onTap: () => playOrOpen(context, s, picks, widget.label),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(24),

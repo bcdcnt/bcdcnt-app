@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/tv.dart';
 
 class AppColors {
   // Full palette is mutable so ThemeProvider can swap every surface, accent,
@@ -149,6 +150,8 @@ ThemeData appTheme() {
     scaffoldBackgroundColor: AppColors.bg,
     primaryColor: AppColors.accent,
     splashFactory: InkSparkle.splashFactory,
+    // TV remote: InkWell's focus highlight must read from across the room.
+    focusColor: Tv.isTv ? AppColors.accentLight.withValues(alpha: 0.45) : null,
     textTheme: base.textTheme.apply(
       fontFamily: kBodyFont,
       bodyColor: AppColors.text,

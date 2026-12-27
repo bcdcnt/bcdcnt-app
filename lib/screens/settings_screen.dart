@@ -19,6 +19,7 @@ import '../services/auth.dart';
 import '../services/player.dart';
 import '../services/theme_provider.dart';
 import '../widgets/mini_player.dart';
+import '../widgets/focus_tap.dart';
 
 class SettingsScreen extends StatefulWidget {
   /// Optional section to open first (e.g. 'theme' / 'shortcuts'), used when
@@ -1861,7 +1862,7 @@ class _AppearancePane extends StatelessWidget {
         button: true,
         selected: selected,
         label: semantics,
-        child: GestureDetector(
+        child: FocusTap(
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
           child: MouseRegion(
@@ -2037,7 +2038,7 @@ class _ThemeTile extends StatelessWidget {
       button: true,
       selected: selected,
       label: 'Giao diện ${p.label}',
-      child: GestureDetector(
+      child: FocusTap(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: MouseRegion(

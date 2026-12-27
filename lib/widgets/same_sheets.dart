@@ -4,6 +4,7 @@ import '../constants/theme.dart';
 import '../services/api.dart';
 import '../services/imgcdn.dart';
 import 'sheet_lightbox.dart';
+import 'focus_tap.dart';
 
 /// Bàn làm việc, bài gửi loại bản nhạc — the same view as web /admin/gui-bai
 /// "Kiểm tra trùng": the scans being sent (blue box), then the archived
@@ -75,7 +76,7 @@ class _SameSheetsState extends State<SameSheets> {
     final cap = TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white);
     return MouseRegion(
       cursor: urls.isEmpty ? SystemMouseCursors.basic : SystemMouseCursors.zoomIn,
-      child: GestureDetector(
+      child: FocusTap(
         onTap: urls.isEmpty ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => SheetLightbox(images: urls))),
         child: Container(
           width: 104,
@@ -187,7 +188,7 @@ class ImageStrip extends StatelessWidget {
         separatorBuilder: (_, _) => const SizedBox(width: 6),
         itemBuilder: (context, i) => MouseRegion(
           cursor: SystemMouseCursors.zoomIn,
-          child: GestureDetector(
+          child: FocusTap(
             onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SheetLightbox(images: urls, initialIndex: i))),
             child: Container(
               decoration: BoxDecoration(color: paper, borderRadius: BorderRadius.circular(6), border: Border.all(color: AppColors.border)),

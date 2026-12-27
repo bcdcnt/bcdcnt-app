@@ -9,6 +9,7 @@ import '../widgets/list_search.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/song_row.dart';
 import '../widgets/ui.dart' show goBack, PillButton, PagedLoader, PagedList, PageResult, infiniteListBody, nearListEnd, Rail, SectionTitle, UserAvatar;
+import '../widgets/focus_tap.dart';
 
 /// "Theo năm tháng" › one period (canvas "Theo năm tháng — trang giai
 /// đoạn"): laid out like a Thể loại page — head card in the period's look,
@@ -151,7 +152,7 @@ class _EraScreenState extends State<EraScreen> with PagedLoader {
             button: true,
             excludeSemantics: true,
             label: 'Nhạc sĩ ${c['title']}, $n bài',
-            child: GestureDetector(
+            child: FocusTap(
               onTap: () => context.push('/nhac-si/${c['slug']}'),
               child: SizedBox(
                 width: 76,

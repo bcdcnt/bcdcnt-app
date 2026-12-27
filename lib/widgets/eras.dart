@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../constants/theme.dart';
 import '../services/api.dart' show formatInt;
 import 'ui.dart';
+import 'focus_tap.dart';
 
 /// A period of Dòng thời gian (desktop): [from, to) years, its short name,
 /// the full title and the look of its card. `to` 0 = now.
@@ -124,7 +125,7 @@ class EraCard extends StatelessWidget {
     return Semantics(
       button: true,
       label: '${era.name}, ${era.years}',
-      child: GestureDetector(
+      child: FocusTap(
         onTap: onTap,
         child: Container(
           width: 150,
@@ -137,7 +138,7 @@ class EraCard extends StatelessWidget {
               child: Semantics(
                 button: true,
                 label: 'Phát ${era.name}',
-                child: GestureDetector(
+                child: FocusTap(
                   onTap: onPlay,
                   child: Container(
                     width: 38, height: 38,

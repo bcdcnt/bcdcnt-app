@@ -27,6 +27,7 @@ import 'brand_logo.dart';
 import 'synced_video.dart';
 import 'lyrics_text.dart';
 import '../services/api.dart';
+import 'focus_tap.dart';
 
 /// "Now playing" palette: the colour set's deep hue (wine red for the red
 /// sets) with cream type, dark whatever the page colours are (so the player reads as its own room, like
@@ -1076,7 +1077,7 @@ class _FullPlayerState extends State<FullPlayer> with SingleTickerProviderStateM
                                 child: Row(
                                   children: [
                                     Expanded(
-                                      child: GestureDetector(
+                                      child: FocusTap(
                                         onTap: () => _openSongDetail(song),
                                         child: Column(
                                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1321,7 +1322,7 @@ class _FullPlayerState extends State<FullPlayer> with SingleTickerProviderStateM
     var height = bleed ? math.min(width / ar, width) : width * 9 / 16;
     if (maxHeight != null) height = math.min(height, maxHeight);
     final radius = BorderRadius.circular(bleed ? 0 : 18);
-    return GestureDetector(
+    return FocusTap(
         onTap: () => openFullScreenVideo(context, player, song),
         child: Container(
           width: width,

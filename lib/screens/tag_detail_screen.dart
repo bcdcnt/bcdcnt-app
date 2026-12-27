@@ -14,6 +14,7 @@ import '../services/player.dart';
 import '../widgets/song_row.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/shimmer.dart' show SongListSkeleton;
+import '../widgets/focus_tap.dart';
 
 class TagDetailScreen extends StatefulWidget {
   final String slug;
@@ -351,7 +352,7 @@ class _ContributorsStrip extends StatelessWidget {
               for (int i = 0; i < shown.length; i++)
                 Positioned(
                   left: i * 22.0,
-                  child: GestureDetector(
+                  child: FocusTap(
                     onTap: () { final id = shown[i]['id']; if (id != null) context.push('/user/$id'); },
                     child: Container(
                       width: 32, height: 32,

@@ -8,6 +8,7 @@ import '../widgets/song_row.dart';
 import '../widgets/ui.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/desktop_page.dart';
+import '../widgets/focus_tap.dart';
 
 class RankingScreen extends StatefulWidget {
   const RankingScreen({super.key});
@@ -513,7 +514,7 @@ class _RankingPodium extends StatelessWidget {
 
   Widget _card(BuildContext context, int rank) {
     final song = queue[rank - 1];
-    return GestureDetector(
+    return FocusTap(
       onTap: () => playOrOpen(context, song, queue, 'Bảng xếp hạng'),
       onLongPress: () => showSongActions(context, song),
       child: Column(

@@ -21,6 +21,7 @@ import '../widgets/mini_player.dart';
 import '../widgets/comment_section.dart';
 import '../widgets/shimmer.dart';
 import '../widgets/gallery_lightbox.dart';
+import '../widgets/focus_tap.dart';
 
 enum PersonType { artist, composer, poet, recomposer }
 
@@ -449,6 +450,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
                 child: IconButton(icon: const Icon(Icons.close, color: Colors.white), onPressed: () => Navigator.pop(ctx)),
               ),
               Flexible(
+                // Swallows taps on the photo (nothing to do there): stays a plain detector.
                 child: GestureDetector(
                   onTap: () {},
                   child: ClipRRect(
@@ -1146,7 +1148,7 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            GestureDetector(
+            FocusTap(
               onTap: avatar != null ? () => _showAvatarZoom(p) : null,
               child: avatar != null
                   ? BrandTint(child: CachedNetworkImage(imageUrl: cdnImg((avatar).toString(), 1000), fit: BoxFit.cover, alignment: const Alignment(0, -0.4), memCacheWidth: 1000))

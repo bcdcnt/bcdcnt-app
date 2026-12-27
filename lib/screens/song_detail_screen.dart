@@ -36,6 +36,7 @@ import '../widgets/timed_lyrics.dart';
 import '../widgets/section_header.dart';
 import '../widgets/file_history_dialog.dart';
 import '../widgets/lyric_history_dialog.dart';
+import '../widgets/focus_tap.dart';
 
 class SongDetailScreen extends StatefulWidget {
   final String songId;
@@ -890,7 +891,7 @@ class _SongDetailScreenState extends State<SongDetailScreen> {
     // shows its picture in sync. Tap it for full screen.
     Widget? heroVideo;
     if (_isVideoSong && isCurrent) {
-      heroVideo = GestureDetector(
+      heroVideo = FocusTap(
         onTap: () => openFullScreenVideo(context, player, song),
         child: AspectRatio(
           aspectRatio: 16 / 9,
@@ -950,7 +951,7 @@ class _SongDetailScreenState extends State<SongDetailScreen> {
             WidgetSpan(
               alignment: PlaceholderAlignment.baseline,
               baseline: TextBaseline.alphabetic,
-              child: GestureDetector(
+              child: FocusTap(
                 onTap: () => context.push('/song/${song['song']['id']}', extra: {...?song['song'], 'file_type': 'song'}),
                 behavior: HitTestBehavior.opaque,
                 child: Padding(
@@ -1017,7 +1018,7 @@ class _SongDetailScreenState extends State<SongDetailScreen> {
     }
     if (_resolvedType == 'karaoke' && song['song'] != null && song['song']['id'] != null) {
       desktopCredits.add(_webCreditLine('Bài gốc', [
-        WidgetSpan(alignment: PlaceholderAlignment.baseline, baseline: TextBaseline.alphabetic, child: GestureDetector(
+        WidgetSpan(alignment: PlaceholderAlignment.baseline, baseline: TextBaseline.alphabetic, child: FocusTap(
           onTap: () => context.push('/song/${song['song']['id']}', extra: {...?song['song'], 'file_type': 'song'}),
           child: Text(song['song']['title'] ?? '', style: body(const TextStyle(fontSize: 16, height: 1.5, fontWeight: FontWeight.w800, color: Colors.white))),
         )),
@@ -1035,7 +1036,7 @@ class _SongDetailScreenState extends State<SongDetailScreen> {
             baseline: TextBaseline.alphabetic,
             child: MouseRegion(
               cursor: SystemMouseCursors.click,
-              child: GestureDetector(
+              child: FocusTap(
                 behavior: HitTestBehavior.opaque,
                 onTap: () => context.push('/tag/${tags[i]['slug']}'),
                 child: Text.rich(TextSpan(children: [
@@ -1799,7 +1800,7 @@ class _SongDetailScreenState extends State<SongDetailScreen> {
         baseline: TextBaseline.alphabetic,
         child: MouseRegion(
           cursor: SystemMouseCursors.click,
-          child: GestureDetector(
+          child: FocusTap(
             behavior: HitTestBehavior.opaque,
             onTap: () => onTap(Map<String, dynamic>.from(item)),
             child: Text(item[key] ?? '', style: body(const TextStyle(fontSize: 16, height: 1.5, fontWeight: FontWeight.w800, color: Colors.white))),
@@ -1820,7 +1821,7 @@ class _SongDetailScreenState extends State<SongDetailScreen> {
         baseline: TextBaseline.alphabetic,
         child: Semantics(
           link: true,
-          child: GestureDetector(
+          child: FocusTap(
           behavior: HitTestBehavior.opaque,
           onTap: () => onTap(Map<String, dynamic>.from(item)),
           child: Padding(
@@ -2162,7 +2163,7 @@ class _DesktopHero extends StatelessWidget {
                 else
                   MouseRegion(
                     cursor: onArtworkTap != null ? SystemMouseCursors.click : MouseCursor.defer,
-                    child: GestureDetector(
+                    child: FocusTap(
                       onTap: onArtworkTap,
                       child: Container(
                         width: 220, height: 220,
@@ -2445,7 +2446,7 @@ class _MobileHeader extends StatelessWidget {
     } else {
       final thumb = this.thumb;
       final sleeve = const _RecordSleeve();
-      picture = GestureDetector(
+      picture = FocusTap(
         onTap: thumb == null || thumb.isEmpty ? null : onArtworkTap,
         child: AspectRatio(
           aspectRatio: 1,

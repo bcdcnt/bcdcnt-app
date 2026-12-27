@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:go_router/go_router.dart';
+import 'services/tv.dart';
 import 'services/web_links.dart';
 import 'package:window_manager/window_manager.dart';
 import 'constants/theme.dart';
@@ -154,6 +155,8 @@ void main() async {
   // Kick off the analytics persistent client_id load before runApp so
   // the first screen_view fired by the GoRouter listener has it ready.
   // No await — Analytics.logEvent waits on the same future internally.
+  // Android TV: remote-friendly focus (FocusTap, appTheme focus colour).
+  await Tv.init();
   Analytics.init();
   Analytics.logEvent("app_open");
   WidgetsFlutterBinding.ensureInitialized();
