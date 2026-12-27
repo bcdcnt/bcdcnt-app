@@ -1,7 +1,9 @@
 import 'dart:ui' as ui;
 import '../services/imgcdn.dart';
 import 'package:flutter/material.dart';
-import '../widgets/ui.dart' show goBack, PillButton, OfflineBlock, EmptyBlock, NetImage;
+import '../widgets/ui.dart' show goBack, PillButton, OfflineBlock, EmptyBlock, NetImage, SortTabs;
+import 'package:shared_preferences/shared_preferences.dart';
+import '../widgets/list_search.dart';
 import '../widgets/desktop_page.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_html/flutter_html.dart';
@@ -30,7 +32,51 @@ class PlaylistDetailScreen extends StatefulWidget {
   State<PlaylistDetailScreen> createState() => _PlaylistDetailScreenState();
 }
 
+/// How a playlist's songs can be shown (góp ý: tìm bài trong album cá nhân).
+/// Only the view changes; the order the owner set (position) is untouched.
+const playlistSorts = ['Thứ tự playlist', 'Tên A → Z', 'Tên Z → A', 'Mới thêm gần đây', 'Thêm sớm nhất', 'Năm sáng tác mới nhất', 'Năm sáng tác sớm nhất'];
+
+/// [items] (in playlist order, each with `_itemId`) as sort [mode] of
+/// [playlistSorts] shows them, filtered to titles matching [query].
+List<Map<String, dynamic>> sortPlaylistItems(List<Map<String, dynamic>> items, int mode, String query) {
+  final out = [for (final s in items) if (titleMatches('${s['title'] ?? ''}', query)) s];
+  int itemId(Map s) => int.tryParse('${s['_itemId'] ?? ''}') ?? 0;
+  int? year(Map s) {
+    final y = s['sheet'] is Map ? s['sheet']['year'] : null;
+    final n = y is num ? y.toInt() : int.tryParse('${y ?? ''}');
+    return n == null || n <= 0 ? null : n;
+  }
+  int byTitle(Map a, Map b) {
+    final c = foldVi('${a['title'] ?? ''}').compareTo(foldVi('${b['title'] ?? ''}'));
+    if (c != 0) return c;
+    final r = '${a['title'] ?? ''}'.compareTo('${b['title'] ?? ''}');
+    return r != 0 ? r : itemId(a).compareTo(itemId(b));
+  }
+  // Songs without a known year go last either way.
+  int byYear(Map a, Map b, bool newest) {
+    final ya = year(a), yb = year(b);
+    if (ya == null || yb == null) return ya == yb ? byTitle(a, b) : (ya == null ? 1 : -1);
+    return ya == yb ? byTitle(a, b) : (newest ? yb.compareTo(ya) : ya.compareTo(yb));
+  }
+  switch (mode) {
+    case 1: out.sort(byTitle);
+    case 2: out.sort((a, b) => byTitle(b, a));
+    case 3: out.sort((a, b) => itemId(b).compareTo(itemId(a)));
+    case 4: out.sort((a, b) => itemId(a).compareTo(itemId(b)));
+    case 5: out.sort((a, b) => byYear(a, b, true));
+    case 6: out.sort((a, b) => byYear(a, b, false));
+  }
+  return out;
+}
+
 class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
+  static const _sortPref = 'playlist_sort';
+  /// Index into [playlistSorts], kept for every playlist.
+  int _sort = 0;
+  String _q = '';
+  List<Map<String, dynamic>>? _viewCache;
+  /// What the list shows: [_items] filtered by [_q], in [_sort] order.
+  List<Map<String, dynamic>> get _view => _viewCache ??= sortPlaylistItems(_items, _sort, _q);
   Map<String, dynamic>? _playlist;
   List<Map<String, dynamic>> _items = [];
   List<Map<String, dynamic>> _related = [];
@@ -46,6 +92,45 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
   void initState() {
     super.initState();
     _fetch();
+    SharedPreferences.getInstance().then((p) {
+      final v = p.getInt(_sortPref) ?? 0;
+      if (mounted && v != _sort && v >= 0 && v < playlistSorts.length) setState(() { _sort = v; _viewCache = null; });
+    });
+  }
+
+  @override
+  void setState(VoidCallback fn) {
+    // _items, _sort or _q may have changed: work the list out again.
+    _viewCache = null;
+    super.setState(fn);
+  }
+
+  void _setSort(int v) {
+    setState(() { _sort = v; _shown = 20; });
+    SharedPreferences.getInstance().then((p) => p.setInt(_sortPref, v));
+  }
+
+  void _setQuery(String q) => setState(() { _q = q; _shown = 20; });
+
+  /// Sort button and (for longer playlists) the name box, above the songs.
+  Widget _listTools({required bool desk}) {
+    if (_items.length < 2) return const SizedBox.shrink();
+    return Padding(
+      padding: EdgeInsets.fromLTRB(desk ? 0 : 20, 4, desk ? 0 : 20, 4),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (_items.length > 8) ...[
+          ListSearchField(hint: 'Tìm trong ${_items.length} bài', initial: _q, onChanged: _setQuery),
+          const SizedBox(height: 4),
+        ],
+        SortTabs(
+          labels: playlistSorts,
+          selected: _sort,
+          onSelect: _setSort,
+          padding: EdgeInsets.zero,
+          summary: _q.trim().isEmpty ? null : '${_view.length} bài khớp “${_q.trim()}”',
+        ),
+      ]),
+    );
   }
 
   Future<void> _fetch() async {
@@ -122,7 +207,7 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
   }
 
   /// The owner, or BQT (manage_playlist), may change the playlist.
-  int get _visible => _shown < _items.length ? _shown : _items.length;
+  int get _visible => _shown < _view.length ? _shown : _view.length;
 
   bool _canEdit(Map<String, dynamic> pl) {
     final auth = context.watch<AuthProvider>();
@@ -160,9 +245,11 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
   }
 
   void _playAll({bool shuffle = false, int startIndex = 0}) {
-    if (_items.isEmpty) return;
+    // Plays what the list shows, in the order it shows it.
+    final shown = _view.isEmpty ? _items : _view;
+    if (shown.isEmpty) return;
     final queue = <Map<String, dynamic>>[];
-    for (final s in _items) {
+    for (final s in shown) {
       final m = Map<String, dynamic>.from(s);
       m['audioUrl'] = m['file']?['audio_url'];
       if (m['audioUrl'] != null) queue.add(m);
@@ -367,15 +454,18 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
                 const SizedBox(height: 8),
               ])),
             ),
+            SliverToBoxAdapter(child: _listTools(desk: false)),
             if (_items.isEmpty)
               SliverFillRemaining(hasScrollBody: false, child: Center(child: Text('Playlist trống', style: body(TextStyle(fontSize: 16, color: AppColors.textMuted)))))
+            else if (_view.isEmpty)
+              SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: ListSearchEmpty(query: _q)))
             else
               SliverPadding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 sliver: SliverList(delegate: SliverChildBuilderDelegate(
                   (ctx, i) {
                     if (i == _visible) {
-                      final more = _items.length - _visible;
+                      final more = _view.length - _visible;
                       return Padding(
                         padding: const EdgeInsets.only(top: 12),
                         child: TextButton(
@@ -388,16 +478,17 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
                         ),
                       );
                     }
-                    final song = _items[i];
+                    final song = _view[i];
                     return SongRow(
                       song: song,
                       index: i,
                       showIndex: true,
+                      highlight: _q,
                       onTap: () => _playAll(startIndex: i),
                       onRemove: canEdit && song['_itemId'] != null ? () => _remove(song) : null,
                     );
                   },
-                  childCount: _visible + (_visible < _items.length ? 1 : 0),
+                  childCount: _visible + (_visible < _view.length ? 1 : 0),
                 )),
               ),
             SliverPadding(
@@ -616,23 +707,26 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
       if (_items.isEmpty)
         Padding(padding: const EdgeInsets.symmetric(vertical: 48), child: Center(child: Text('Playlist trống', style: body(TextStyle(fontSize: 16, color: AppColors.textMuted)))))
       else ...[
-        const SongTableHead(),
+        _listTools(desk: true),
+        const SizedBox(height: 8),
+        if (_view.isEmpty) ListSearchEmpty(query: _q) else const SongTableHead(),
         for (var i = 0; i < _visible; i++)
           SongRow(
-            song: _items[i],
+            song: _view[i],
             index: i,
             showIndex: true,
+            highlight: _q,
             onTap: () => _playAll(startIndex: i),
-            onRemove: canEdit && _items[i]['_itemId'] != null ? () => _remove(_items[i]) : null,
+            onRemove: canEdit && _view[i]['_itemId'] != null ? () => _remove(_view[i]) : null,
           ),
-        if (_visible < _items.length)
+        if (_visible < _view.length)
           Padding(
             padding: const EdgeInsets.only(top: 12),
             child: TextButton(
               style: TextButton.styleFrom(backgroundColor: AppColors.surface, foregroundColor: AppColors.text, minimumSize: const Size.fromHeight(48), shape: const StadiumBorder()),
               onPressed: () => setState(() => _shown += 20),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Text('Xem thêm ${_items.length - _visible > 20 ? '20' : '${_items.length - _visible}'} bài', style: body(const TextStyle(fontSize: 15, fontWeight: FontWeight.w800))),
+                Text('Xem thêm ${_view.length - _visible > 20 ? '20' : '${_view.length - _visible}'} bài', style: body(const TextStyle(fontSize: 15, fontWeight: FontWeight.w800))),
                 const Icon(Icons.keyboard_arrow_down_rounded, size: 20),
               ]),
             ),
