@@ -385,12 +385,14 @@ class PillButton extends StatelessWidget {
   final bool primary;
   final bool loading;
   final double height;
-  const PillButton({super.key, required this.label, this.icon, this.onTap, this.primary = true, this.loading = false, this.height = 50});
+  /// Secondary pill in red, for a decision that weighs more (Từ chối).
+  final bool danger;
+  const PillButton({super.key, required this.label, this.icon, this.onTap, this.primary = true, this.loading = false, this.height = 50, this.danger = false});
 
   @override
   Widget build(BuildContext context) {
-    final bg = primary ? AppColors.wine : AppColors.surface;
-    final fg = primary ? Colors.white : AppColors.text;
+    final bg = primary ? AppColors.wine : (danger ? AppColors.error.withValues(alpha: 0.10) : AppColors.surface);
+    final fg = primary ? Colors.white : (danger ? AppColors.errorText : AppColors.text);
     return Material(
       color: bg,
       borderRadius: BorderRadius.circular(height / 2),

@@ -148,6 +148,12 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   @override
   void dispose() {
+    // Leaving within the "Hoàn tác" window: the approval still goes through.
+    final h = _held;
+    if (h != null) {
+      h.timer.cancel();
+      h.auth.authedMutate(_approveMutation, {'id': '${h.u['id']}', 'action': 'approve'}).catchError((_) => <String, dynamic>{});
+    }
     HardwareKeyboard.instance.removeHandler(_onHardwareKey);
     _focus.dispose();
     super.dispose();
@@ -205,6 +211,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   }
 
   Future<void> _load() async {
+    // A held approval must reach the server before the list is asked again.
+    await _sendHeld();
+    if (!mounted) return;
     final queue = _queue;
     setState(() { _loading = true; _items = []; _sel = 0; _dupes = null; });
     final order = _sort == 'views' ? '{column: "views", order: DESC}' : '{column: "id", order: ${_sort == 'old' ? 'ASC' : 'DESC'}}';
@@ -312,9 +321,77 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     _checkDupes();
   }
 
+  static const _approveMutation = r'mutation($id: ID!, $action: String!, $reason: String) { processUpload(id: $id, action: $action, reason: $reason) { id status } }';
+
+  /// After an item leaves the list the next one takes its place, decision
+  /// buttons right under the finger: taps that soon are dropped, so a
+  /// double tap can't decide the next upload unseen.
+  DateTime _lockUntil = DateTime(0);
+  bool get _locked => DateTime.now().isBefore(_lockUntil);
+
+  /// Duyệt waits [_holdFor] with "Hoàn tác" before it is sent: the API has
+  /// no un-approve, and on a phone a stray tap is easy.
+  static const _holdFor = Duration(seconds: 4);
+  ({Map<String, dynamic> u, int index, String queue, AuthProvider auth, Timer timer})? _held;
+
+  void _holdApprove(Map<String, dynamic> u) {
+    _sendHeld();
+    final auth = _auth;
+    final index = _sel;
+    final queue = _queue;
+    _afterDecision();
+    _checkDupes();
+    _held = (u: u, index: index, queue: queue, auth: auth, timer: Timer(_holdFor, _sendHeld));
+    final m = ScaffoldMessenger.maybeOf(context);
+    m?.hideCurrentSnackBar();
+    m?.showSnackBar(SnackBar(
+      content: Text('Đã duyệt “${u['title'] ?? ''}”'),
+      duration: _holdFor,
+      action: SnackBarAction(label: 'Hoàn tác', onPressed: _undoHeld),
+    ));
+  }
+
+  /// Sends the held approval now (timer ran out, another decision, reload).
+  Future<void> _sendHeld() async {
+    final h = _held;
+    if (h == null) return;
+    _held = null;
+    h.timer.cancel();
+    try {
+      await h.auth.authedMutate(_approveMutation, {'id': '${h.u['id']}', 'action': 'approve'});
+      if (mounted) _loadCounts();
+    } catch (e) {
+      if (!mounted) return;
+      // Not approved after all: put it back where it was.
+      if (_queue == h.queue && !_items.any((x) => x['id'] == h.u['id'])) {
+        setState(() => _items.insert(h.index.clamp(0, _items.length), h.u));
+      }
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text('Chưa duyệt được “${h.u['title'] ?? ''}”: ${friendlyError(e)}'), backgroundColor: AppColors.error));
+    }
+  }
+
+  void _undoHeld() {
+    final h = _held;
+    if (h == null) return;
+    _held = null;
+    h.timer.cancel();
+    if (!mounted || _queue != h.queue) return;
+    final i = h.index.clamp(0, _items.length);
+    setState(() {
+      _items.insert(i, h.u);
+      if (_phone) _step = 2;
+    });
+    _select(i);
+  }
+
   Future<void> _decide(String action) async {
     final u = _cur;
-    if (u == null || _busy) return;
+    if (u == null || _busy || _locked) return;
+    if (action == 'approve') {
+      _holdApprove(u);
+      return;
+    }
+    await _sendHeld();
     String? reason;
     if (action == 'reject') {
       reason = await _askReason();
@@ -323,12 +400,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     setState(() => _busy = true);
     final messenger = ScaffoldMessenger.maybeOf(context);
     try {
-      await _auth.authedMutate(
-        r'mutation($id: ID!, $action: String!, $reason: String) { processUpload(id: $id, action: $action, reason: $reason) { id status } }',
-        {'id': '${u['id']}', 'action': action, 'reason': ?reason},
-      );
+      await _auth.authedMutate(_approveMutation, {'id': '${u['id']}', 'action': action, 'reason': ?reason});
       if (!mounted) return;
-      messenger?.showSnackBar(SnackBar(content: Text('${const {'approve': 'Đã duyệt', 'reject': 'Đã từ chối', 'not_sure': 'Đã chuyển sang Chưa chắc chắn'}[action]} “${u['title'] ?? ''}”'), duration: const Duration(seconds: 2)));
+      messenger?.showSnackBar(SnackBar(content: Text('${const {'reject': 'Đã từ chối', 'not_sure': 'Đã chuyển sang Chưa chắc chắn'}[action]} “${u['title'] ?? ''}”'), duration: const Duration(seconds: 2)));
       _afterDecision();
       _checkDupes();
     } catch (e) {
@@ -342,7 +416,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   /// moderation), R xoá after a confirm.
   Future<void> _decideComment(bool approve) async {
     final u = _cur;
-    if (u == null || _busy) return;
+    if (u == null || _busy || _locked) return;
     if (!approve) {
       final ok = await showDialog<bool>(
         context: context,
@@ -388,7 +462,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   /// Đổi tên tài khoản: A duyệt, R từ chối with a reason (the member gets it by mail).
   Future<void> _decideUsername(bool approve) async {
     final u = _cur;
-    if (u == null || _busy) return;
+    if (u == null || _busy || _locked) return;
     String? reason;
     if (!approve) {
       reason = await _askReason(title: 'Lý do không duyệt đổi tên', hint: 'Ví dụ: tên trùng hoặc gần giống thành viên khác, tên không phù hợp…');
@@ -413,6 +487,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   /// The item just decided leaves the list; the next one takes its place
   /// (on a phone, back to the list when none is left).
   void _afterDecision() {
+    _lockUntil = DateTime.now().add(const Duration(milliseconds: 900));
     setState(() {
       _items.removeAt(_sel);
       if (_sel >= _items.length) _sel = _items.length - 1;
@@ -609,7 +684,15 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       'file': {'audio_url': url, 'duration': u['file']?['duration']},
       'artists': {'data': [if ('${u['artists'] ?? ''}'.isNotEmpty) {'title': u['artists']}]},
     };
-    context.read<PlayerProvider>().playSong(song, [song], 'manual', 'Bàn làm việc');
+    // Played now, slotted after the current song: the member's own queue stays.
+    final p = context.read<PlayerProvider>();
+    if (p.currentSong == null) {
+      p.playSong(song, [song], 'manual', 'Bàn làm việc');
+      return;
+    }
+    p.playNextInQueue(song);
+    final i = p.indexOf(song);
+    if (i >= 0) p.playAtIndex(i);
   }
 
   bool _onHardwareKey(KeyEvent e) {
@@ -790,7 +873,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           actions: [
             if (_step == 2 && _items.length > 1) ...[
               IconButton(tooltip: 'Trước', onPressed: _sel > 0 ? () => _select(_sel - 1) : null, icon: const Icon(Icons.chevron_left_rounded)),
-              Center(child: Text('${_sel + 1}/${_items.length}', style: body(TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textMuted)))),
+              Center(child: Text('${_sel + 1}/${_items.length}${(_counts[_queue] ?? 0) > _items.length ? '+' : ''}', style: body(TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textMuted)))),
               IconButton(tooltip: 'Sau', onPressed: _sel < _items.length - 1 ? () => _select(_sel + 1) : null, icon: const Icon(Icons.chevron_right_rounded)),
             ],
           ],
@@ -1202,16 +1285,16 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       if ('${u['thumbnail']?['url'] ?? ''}'.isNotEmpty) '${u['thumbnail']['url']}',
       ...RegExp(r'<img[^>]+src="([^"]+)"', caseSensitive: false).allMatches('${u['content'] ?? ''}').map((m) => m.group(1)!),
     ];
+    final eyebrow = Text('BÀI GỬI · ${'${u['user']?['username'] ?? ''}'.toUpperCase()} · ${timeago(u['created_at']?.toString()).toUpperCase()}', style: AppText.eyebrow);
     return _frame([
-      Row(children: [
-        Expanded(child: Text('BÀI GỬI · ${'${u['user']?['username'] ?? ''}'.toUpperCase()} · ${timeago(u['created_at']?.toString()).toUpperCase()}', style: AppText.eyebrow)),
-        _threadChip(u),
-      ]),
+      // Phone: the chip beside it squeezed the line onto two; it goes under the title.
+      if (_phone) eyebrow else Row(children: [Expanded(child: eyebrow), _threadChip(u)]),
       const SizedBox(height: 6),
       if (u['type'] == 'replace')
         ReplaceTitle(upload: u, style: display(TextStyle(fontSize: _titleSize, height: 1.15, letterSpacing: -0.5, fontWeight: FontWeight.w800, color: AppColors.text)))
       else
         Text('${u['title'] ?? '(chưa có tên)'}', style: display(TextStyle(fontSize: _titleSize, height: 1.15, letterSpacing: -0.5, fontWeight: FontWeight.w800, color: AppColors.text))),
+      if (_phone) ...[const SizedBox(height: 10), Align(alignment: Alignment.centerLeft, child: _threadChip(u))],
       const SizedBox(height: 16),
       // Thay thế bản thu chất lượng: the recording sent beside the one on the
       // site now, with both technical sheets.
@@ -1270,7 +1353,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                 ? InkWell(
                     onTap: () => context.push('/search', extra: '${u['title']}'),
                     child: Text.rich(TextSpan(children: [
-                      TextSpan(text: '${formatInt(_dupes)} bài cùng tên · ', style: TextStyle(color: AppColors.warningText)),
+                      TextSpan(text: '${formatInt(_dupes)} bài có tên giống · ', style: TextStyle(color: AppColors.warningText)),
                       TextSpan(text: 'So sánh ›', style: TextStyle(color: AppColors.accentLight)),
                     ]), style: body(const TextStyle(fontSize: 13, fontWeight: FontWeight.w800))),
                   )
@@ -1323,7 +1406,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         if (!decided) ...[
           PillButton(label: _k('Duyệt', 'A'), icon: Icons.check_rounded, loading: _busy, onTap: () => _decide('approve')),
           PillButton(label: _k('Chưa chắc', 'N'), icon: Icons.help_outline_rounded, primary: false, onTap: _busy ? null : () => _decide('not_sure')),
-          PillButton(label: _k('Từ chối', 'R'), icon: Icons.close_rounded, primary: false, onTap: _busy ? null : () => _decide('reject')),
+          PillButton(label: _k('Từ chối', 'R'), icon: Icons.close_rounded, primary: false, danger: true, onTap: _busy ? null : () => _decide('reject')),
         ],
         PillButton(label: 'Sửa thông tin', icon: Icons.edit_outlined, primary: false, onTap: () async {
           final r = await context.push<String>('/bai-gui/${u['id']}');
