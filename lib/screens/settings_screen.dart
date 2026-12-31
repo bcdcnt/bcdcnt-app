@@ -54,6 +54,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   int? _dob;
   int? _mob;
   int? _yob;
+  /// M / F / O, as stored (user.gender char(1)) and used by the web.
   String _gender = '';
 
   final _passwordCtl = TextEditingController();
@@ -832,11 +833,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 Padding(padding: const EdgeInsets.only(bottom: 6), child: Text('Giới tính', style: body(TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.textSecondary)))),
                 // One row, equal widths (canvas CaiDat_HoSo, 22/11).
                 Row(children: [
-                  Expanded(child: _genderChip('male', 'Nam')),
+                  Expanded(child: _genderChip('M', 'Nam')),
                   const SizedBox(width: 8),
-                  Expanded(child: _genderChip('female', 'Nữ')),
+                  Expanded(child: _genderChip('F', 'Nữ')),
                   const SizedBox(width: 8),
-                  Expanded(child: _genderChip('other', 'Khác')),
+                  Expanded(child: _genderChip('O', 'Khác')),
                 ]),
               ])),
               const SizedBox(height: 8),
@@ -1106,7 +1107,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             _deskFieldLabel('Giới tính'),
             Wrap(spacing: 8, runSpacing: 8, children: [
-              for (final g in const [('male', 'Nam'), ('female', 'Nữ'), ('other', 'Khác')]) IntrinsicWidth(child: _genderChip(g.$1, g.$2)),
+              for (final g in const [('M', 'Nam'), ('F', 'Nữ'), ('O', 'Khác')]) IntrinsicWidth(child: _genderChip(g.$1, g.$2)),
             ]),
           ]),
         ),
