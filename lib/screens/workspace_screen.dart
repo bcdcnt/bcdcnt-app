@@ -1402,22 +1402,39 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         }),
       ],
       const SizedBox(height: 20),
-      Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
-        if (!decided) ...[
-          PillButton(label: _k('Duyệt', 'A'), icon: Icons.check_rounded, loading: _busy, onTap: () => _decide('approve')),
-          PillButton(label: _k('Chưa chắc', 'N'), icon: Icons.help_outline_rounded, primary: false, onTap: _busy ? null : () => _decide('not_sure')),
-          PillButton(label: _k('Từ chối', 'R'), icon: Icons.close_rounded, primary: false, danger: true, onTap: _busy ? null : () => _decide('reject')),
-        ],
-        PillButton(label: 'Sửa thông tin', icon: Icons.edit_outlined, primary: false, onTap: () async {
-          final r = await context.push<String>('/bai-gui/${u['id']}');
-          if (!mounted) return;
-          // Decided or edited on the upload page: refresh this queue.
-          if (r != null) { _load(); _loadCounts(); }
-        }),
-        const SizedBox(width: 12),
-        // J and K wrap together, never split over two lines.
-        Row(mainAxisSize: MainAxisSize.min, children: [_kbd('J', 'bài sau'), const SizedBox(width: 12), _kbd('K', 'bài trước')]),
-      ]),
+      // Phone: one row of decisions, swiped sideways when it doesn't fit.
+      // Desktop keeps the wrap with the J/K hints.
+      Builder(builder: (context) {
+        final buttons = <Widget>[
+          if (!decided) ...[
+            PillButton(label: _k('Duyệt', 'A'), icon: Icons.check_rounded, loading: _busy, onTap: () => _decide('approve')),
+            PillButton(label: _k('Chưa chắc', 'N'), icon: Icons.help_outline_rounded, primary: false, onTap: _busy ? null : () => _decide('not_sure')),
+            PillButton(label: _k('Từ chối', 'R'), icon: Icons.close_rounded, primary: false, danger: true, onTap: _busy ? null : () => _decide('reject')),
+          ],
+          PillButton(label: 'Sửa thông tin', icon: Icons.edit_outlined, primary: false, onTap: () async {
+            final r = await context.push<String>('/bai-gui/${u['id']}');
+            if (!mounted) return;
+            // Decided or edited on the upload page: refresh this queue.
+            if (r != null) { _load(); _loadCounts(); }
+          }),
+        ];
+        if (_phone) {
+          return SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: [
+              // IntrinsicWidth: the pill's label is Flexible, which an
+              // unbounded horizontal scroll can't lay out on its own.
+              for (var i = 0; i < buttons.length; i++) ...[if (i > 0) const SizedBox(width: 10), IntrinsicWidth(child: buttons[i])],
+            ]),
+          );
+        }
+        return Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          ...buttons,
+          const SizedBox(width: 12),
+          // J and K wrap together, never split over two lines.
+          Row(mainAxisSize: MainAxisSize.min, children: [_kbd('J', 'bài sau'), const SizedBox(width: 12), _kbd('K', 'bài trước')]),
+        ]);
+      }),
     ]);
   }
 }
