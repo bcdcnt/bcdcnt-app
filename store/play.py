@@ -36,6 +36,9 @@ IMAGES = {  # imageType → files (replaced wholesale on push --images)
     "icon": [STORE / "assets" / "icon-512.png"],
     "featureGraphic": [STORE / "assets" / "feature-1024x500.png"],
     "phoneScreenshots": sorted((STORE / "assets" / "phone").glob("*.png")),
+    # Android TV (store/make_tv_banner.py, store/capture_tv.py).
+    "tvBanner": [STORE / "assets" / "tv" / "banner-1280x720.png"],
+    "tvScreenshots": sorted((STORE / "assets" / "tv").glob("0*.png")),
 }
 
 
