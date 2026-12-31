@@ -1,4 +1,5 @@
 import '../services/imgcdn.dart';
+import 'seek_bar.dart';
 import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:math' as math;
@@ -1442,27 +1443,18 @@ class _FullPlayerState extends State<FullPlayer> with SingleTickerProviderStateM
     final timeStyle = body(const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Color(0xE6FFFFFF), fontFeatures: [FontFeature.tabularFigures()]));
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14),
-      child: SliderTheme(
-        data: SliderThemeData(
-          activeTrackColor: Colors.white,
-          inactiveTrackColor: const Color(0x33FFFFFF),
-          thumbColor: Colors.white,
-          overlayColor: Colors.white.withValues(alpha: 0.15),
-          trackHeight: 5,
-          thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
-          overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
-        ),
-        child: _SeekSlider(
-          player: player,
-          timeBuilder: (pos, total) => Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(_fmt(pos), style: timeStyle),
-                Text(_fmt(total), style: timeStyle),
-              ],
-            ),
+      // SeekBar, not Slider: it takes the touch at once, so the page's
+      // pull-down-to-close scroll can't steal a drag that wobbles.
+      child: SeekBar(
+        player: player,
+        timeBuilder: (pos, total) => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(_fmt(pos), style: timeStyle),
+              Text(_fmt(total), style: timeStyle),
+            ],
           ),
         ),
       ),
@@ -1820,45 +1812,3 @@ class _FadeChrome extends StatelessWidget {
 /// finger instead and seeks once on release. Seeking on every drag update
 /// restarted buffering dozens of times per gesture and made the thumb jump
 /// back under the finger.
-class _SeekSlider extends StatefulWidget {
-  final PlayerProvider player;
-  /// Optional time labels under the bar; gets the dragged position while
-  /// dragging so the user sees where they will land.
-  final Widget Function(Duration pos, Duration total)? timeBuilder;
-  const _SeekSlider({required this.player, this.timeBuilder});
-
-  @override
-  State<_SeekSlider> createState() => _SeekSliderState();
-}
-
-class _SeekSliderState extends State<_SeekSlider> {
-  double? _dragMs;
-
-  @override
-  Widget build(BuildContext context) {
-    final player = widget.player;
-    return ValueListenableBuilder<Duration>(
-      valueListenable: player.positionNotifier,
-      builder: (context, pos, _) {
-        final total = player.duration;
-        final maxMs = total.inMilliseconds > 0 ? total.inMilliseconds.toDouble() : 1.0;
-        final value = (_dragMs ?? pos.inMilliseconds.toDouble()).clamp(0.0, maxMs);
-        final slider = Slider(
-          value: value,
-          max: maxMs,
-          onChangeStart: (v) => setState(() => _dragMs = v),
-          onChanged: (v) => setState(() => _dragMs = v),
-          onChangeEnd: (v) {
-            setState(() => _dragMs = null);
-            player.seek(Duration(milliseconds: v.toInt()));
-          },
-        );
-        if (widget.timeBuilder == null) return slider;
-        return Column(mainAxisSize: MainAxisSize.min, children: [
-          slider,
-          widget.timeBuilder!(Duration(milliseconds: value.toInt()), total),
-        ]);
-      },
-    );
-  }
-}

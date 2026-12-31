@@ -10,6 +10,7 @@ import 'song_row.dart' show GeneratedCover;
 import '../services/player.dart';
 import '../main.dart' show rootNavigatorKey;
 import 'full_player.dart';
+import 'seek_bar.dart';
 
 /// Tạm ẩn nút "Thu gọn" trên mini-player. Tính năng (toggleMiniCollapsed) vẫn
 /// giữ nguyên — đổi thành `true` để bật lại nút.
@@ -185,21 +186,22 @@ class MiniPlayer extends StatelessWidget {
                     ],
                   ),
                 ),
+                // Drag sideways along the bottom edge to seek (a tap still
+                // opens the full player): a 22px strip around the 3px line.
                 Positioned(
-                  left: 14, right: 14, bottom: 0,
-                  child: Container(
-                    height: 3,
-                    decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(2)),
-                    child: ValueListenableBuilder<Duration>(
-                      valueListenable: player.positionNotifier,
-                      builder: (context, _, _) => Align(
-                        alignment: Alignment.centerLeft,
-                        child: FractionallySizedBox(
-                          widthFactor: player.progress.clamp(0.0, 1.0),
-                          child: Container(decoration: BoxDecoration(color: fg, borderRadius: BorderRadius.circular(2))),
-                        ),
-                      ),
-                    ),
+                  left: 8, right: 8, bottom: 0,
+                  child: SeekBar(
+                    player: player,
+                    eager: false,
+                    tapToSeek: false,
+                    hitHeight: 22,
+                    trackHeight: 3,
+                    activeTrackHeight: 6,
+                    thumbRadius: 0,
+                    alignBottom: true,
+                    activeColor: fg,
+                    inactiveColor: Colors.white.withValues(alpha: 0.2),
+                    timeBubble: true,
                   ),
                 ),
               ],
