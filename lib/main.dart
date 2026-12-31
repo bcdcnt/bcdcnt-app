@@ -505,7 +505,7 @@ final _router = GoRouter(
         GoRoute(path: '/cong-dong', pageBuilder: (c, s) => _tabPage(c, s, const DesktopCommunityScreen())),
         GoRoute(path: '/dong-thoi-gian', builder: (c, s) => const TimelineScreen()),
         GoRoute(path: '/su-kien', builder: (c, s) => EventsScreen(focus: s.uri.queryParameters['id'])),
-        GoRoute(path: '/ban-lam-viec', builder: (c, s) => WorkspaceScreen(queue: s.uri.queryParameters['q'], sort: s.uri.queryParameters['s'])),
+        GoRoute(path: '/ban-lam-viec', builder: (c, s) => WorkspaceScreen(queue: s.uri.queryParameters['q'], sort: s.uri.queryParameters['s'], item: s.uri.queryParameters['id'])),
         GoRoute(
           path: '/search',
           pageBuilder: (c, s) {

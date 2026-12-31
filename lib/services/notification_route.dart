@@ -26,8 +26,24 @@ NotificationTarget? notificationRoute(Map notif) {
   final link = extra?['link']?.toString();
 
   final objectType = notif['object_type']?.toString();
+  final objectId = notif['object_id'];
+  final action = notif['action']?.toString();
+
+  // BQT: a new upload to review (ProcessUploadNotification: no `router`,
+  // only upload_id/upload_type) → that item in Bàn làm việc. The sender's
+  // "đã duyệt/từ chối" notice carries a `router` and keeps going below.
+  if (objectType == 'upload' && extra != null && extra['router'] == null && extra['upload_type'] != null) {
+    return (path: '/ban-lam-viec?q=pending&id=$objectId', extra: null);
+  }
   if (objectType == 'upload' && router?['slug'] == null) {
-    return (path: '/bai-gui/${notif['object_id']}', extra: null);
+    return (path: '/bai-gui/$objectId', extra: null);
+  }
+
+  // Rename requests: BQT opens it in Bàn làm việc; the member gets the
+  // answer (router MyAccount) → their account settings.
+  if (objectType == 'change_username_request') {
+    if (action == 'process_change_username_request') return (path: '/cai-dat', extra: null);
+    return (path: '/ban-lam-viec?q=username&id=$objectId', extra: null);
   }
 
   // Comment: open what the comment is on (push data adds commentable_*).

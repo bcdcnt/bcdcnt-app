@@ -34,7 +34,10 @@ class WorkspaceScreen extends StatefulWidget {
   /// Queue (and sort) to open on (`/ban-lam-viec?q=no_tag&s=new`), e.g. from the home strip.
   final String? queue;
   final String? sort;
-  const WorkspaceScreen({super.key, this.queue, this.sort});
+  /// Item of [queue] to open straight away (`?q=pending&id=123`), e.g. from
+  /// a notification; told if it was already dealt with.
+  final String? item;
+  const WorkspaceScreen({super.key, this.queue, this.sort, this.item});
   @override
   State<WorkspaceScreen> createState() => _WorkspaceScreenState();
 }
@@ -229,10 +232,30 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       // list (phone step 3). No-op in normal use.
       final shot = kIsWeb || !Platform.isMacOS ? null : int.tryParse(Platform.environment['BCDCNT_WS_ITEM'] ?? '');
       if (shot != null && shot < _items.length) setState(() { _sel = shot; _step = 2; });
+      _openLinkedItem();
       _checkDupes();
     } catch (e) {
       if (mounted && queue == _queue) setState(() => _loading = false);
     }
+  }
+
+  /// [WorkspaceScreen.item], once, on the first load of its queue.
+  bool _itemDone = false;
+  void _openLinkedItem() {
+    final id = widget.item;
+    if (_itemDone || id == null || id.isEmpty || _queue != widget.queue) return;
+    _itemDone = true;
+    final i = _items.indexWhere((e) => '${e['id']}' == id);
+    if (i >= 0) {
+      setState(() { _sel = i; _step = 2; _lyricsOpen = false; _unmoderate = false; });
+      return;
+    }
+    // Not in the queue any more (decided by someone, or past the first 40).
+    final upload = _isUpload;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+      content: Text(upload ? 'Bài gửi này không còn trong hàng chờ duyệt.' : 'Yêu cầu này đã được xử lý.'),
+      action: upload ? SnackBarAction(label: 'Xem bài gửi', onPressed: () => context.push('/bai-gui/$id')) : null,
+    ));
   }
 
   void _openQueue(String k) {
