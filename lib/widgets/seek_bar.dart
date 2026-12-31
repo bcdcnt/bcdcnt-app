@@ -113,17 +113,21 @@ class _SeekBarState extends State<SeekBar> {
         final dragging = _dragMs != null;
         final track = dragging ? widget.activeTrackHeight : widget.trackHeight;
 
+        void setupDrag(HorizontalDragGestureRecognizer r) => r
+          ..dragStartBehavior = DragStartBehavior.down
+          ..onStart = ((d) { _start(d.localPosition.dx, maxMs); })
+          ..onUpdate = ((d) { _move(d.localPosition.dx, maxMs); })
+          ..onEnd = ((_) { _end(); })
+          ..onCancel = _cancel;
+        // The map key must be the factory's exact type (RawGestureDetector
+        // asserts it in debug), so each recognizer gets its own entry.
         final gestures = <Type, GestureRecognizerFactory>{
-          if (canSeek)
-            (widget.eager ? _EagerHorizontalDrag : HorizontalDragGestureRecognizer): GestureRecognizerFactoryWithHandlers<HorizontalDragGestureRecognizer>(
-              () => widget.eager ? _EagerHorizontalDrag() : HorizontalDragGestureRecognizer(),
-              (r) => r
-                ..dragStartBehavior = DragStartBehavior.down
-                ..onStart = ((d) { _start(d.localPosition.dx, maxMs); })
-                ..onUpdate = ((d) { _move(d.localPosition.dx, maxMs); })
-                ..onEnd = ((_) { _end(); })
-                ..onCancel = _cancel,
-            ),
+          if (canSeek && widget.eager)
+            _EagerHorizontalDrag: GestureRecognizerFactoryWithHandlers<_EagerHorizontalDrag>(
+                _EagerHorizontalDrag.new, setupDrag),
+          if (canSeek && !widget.eager)
+            HorizontalDragGestureRecognizer: GestureRecognizerFactoryWithHandlers<HorizontalDragGestureRecognizer>(
+                HorizontalDragGestureRecognizer.new, setupDrag),
           // Eager: the drag already starts (and seeks on lift) at the touch
           // point, so a tap is a seek without a tap recognizer.
           if (canSeek && widget.tapToSeek && !widget.eager)

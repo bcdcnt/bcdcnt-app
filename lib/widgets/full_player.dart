@@ -851,9 +851,16 @@ class _FullPlayerState extends State<FullPlayer> with SingleTickerProviderStateM
                     padding: const EdgeInsets.fromLTRB(64, 4, 48, 28),
                     child: LayoutBuilder(builder: (context, box) {
                       // The cover gives way first, so the controls always fit.
+                      // Short windows (a 1080p TV is 960x540 dp) tighten the
+                      // gaps and let the cover shrink, or drop it entirely.
+                      final short = box.maxHeight < 560;
+                      final gapArt = short ? 14.0 : 26.0;
+                      final gapPills = short ? 12.0 : 20.0;
                       final art = _roomOpen
-                          ? (box.maxHeight - 345).clamp(220.0, math.min(480.0, box.maxWidth * 0.42)).toDouble()
-                          : (box.maxHeight - 345).clamp(200.0, 460.0).toDouble();
+                          ? (box.maxHeight - (short ? 320 : 345)).clamp(short ? 0.0 : 220.0, math.min(480.0, box.maxWidth * 0.42)).toDouble()
+                          : (box.maxHeight - (short ? 320 : 345)).clamp(short ? 0.0 : 200.0, 460.0).toDouble();
+                      final showArt = art >= 96;
+                      final column = math.max(art, 380.0);
                       final center = !_roomOpen;
                       final titleRow = Row(children: [
                               // Balances the heart so the title sits mid-screen.
@@ -910,30 +917,28 @@ class _FullPlayerState extends State<FullPlayer> with SingleTickerProviderStateM
                         return Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 56),
                           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                            SizedBox(width: art, child: artwork),
-                            const SizedBox(height: 26),
+                            if (showArt) ...[SizedBox(width: art, child: artwork), SizedBox(height: gapArt)],
                             titleRow,
                             const SizedBox(height: 12),
                             _mobileScrubber(player),
                             const SizedBox(height: 6),
                             controls,
-                            const SizedBox(height: 20),
+                            SizedBox(height: gapPills),
                             Row(mainAxisAlignment: MainAxisAlignment.center, spacing: 10, children: [for (final p in pills) SizedBox(width: 160, child: p)]),
                           ]),
                         );
                       }
                       return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                         SizedBox(
-                          width: art,
+                          width: column,
                           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                            artwork,
-                            const SizedBox(height: 26),
+                            if (showArt) ...[SizedBox(width: art, child: artwork), SizedBox(height: gapArt)],
                             titleRow,
                             const SizedBox(height: 12),
                             _mobileScrubber(player),
                             const SizedBox(height: 6),
                             controls,
-                            const SizedBox(height: 20),
+                            SizedBox(height: gapPills),
                             Row(spacing: 8, children: [for (final p in pills) Expanded(child: p)]),
                           ]),
                         ),

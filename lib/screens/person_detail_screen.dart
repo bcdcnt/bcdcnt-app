@@ -896,10 +896,10 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
       padding: const EdgeInsets.fromLTRB(32, 8, 32, 20),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(24),
-        child: SizedBox(
-          height: 300,
-          child: Stack(fit: StackFit.expand, children: [
-            Container(color: AppColors.band),
+        // At least 300 tall, and taller when the actions wrap to a second
+        // row (narrow windows, a 960 dp TV) instead of overflowing.
+        child: Stack(children: [
+            Positioned.fill(child: Container(color: AppColors.band)),
             // Backdrop (canvas Desktop_NgheSi_DauTrang 2A, chốt 3/12): covers
             // of the most-played songs, tilted and faded, so the portrait is
             // not shown twice; the portrait as before until they load.
@@ -926,8 +926,10 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
                 right: 0, top: 0, bottom: 0, width: 620,
                 child: Opacity(opacity: 0.55, child: BrandTint(child: CachedNetworkImage(imageUrl: cdnImg(avatar, 1000), fit: BoxFit.cover, alignment: const Alignment(0, -0.4)))),
               ),
-            DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(colors: [AppColors.band, AppColors.band.withValues(alpha: covers.length >= 3 ? 0.80 : 0.70), AppColors.band.withValues(alpha: covers.length >= 3 ? 0.33 : 0.20)], stops: const [0.35, 0.58, 1]))),
-            Padding(
+            Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(colors: [AppColors.band, AppColors.band.withValues(alpha: covers.length >= 3 ? 0.80 : 0.70), AppColors.band.withValues(alpha: covers.length >= 3 ? 0.33 : 0.20)], stops: const [0.35, 0.58, 1])))),
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 300),
+              child: Padding(
               padding: const EdgeInsets.fromLTRB(36, 28, 36, 28),
               child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
                 InkWell(
@@ -983,8 +985,8 @@ class _PersonDetailScreenState extends State<PersonDetailScreen> {
                 ]),
               ]),
             ),
+            ),
           ]),
-        ),
       ),
     );
   }
