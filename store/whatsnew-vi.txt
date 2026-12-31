@@ -1,2 +1,7 @@
-- Bấm link bcdcnt.net (bài hát, tư liệu, bản nhạc, playlist, thảo luận…) giờ mở thẳng trong ứng dụng thay vì trình duyệt.
-- Link tới bình luận mở đúng bài và cuộn tới bình luận đó.
+- Không còn bị đăng xuất khi mất mạng hay khi máy đang khoá.
+- Playlist: sắp xếp theo tên, mới thêm, năm sáng tác; tìm bài trong playlist.
+- Tải file mp3 về máy (Tệp, Tải xuống, Finder).
+- Kéo thanh thời lượng để tua mượt trên màn hình cảm ứng, cả ở trình phát thu nhỏ.
+- Sửa lỗi lưu thông tin hồ sơ.
+- Chạy trên Android TV, điều khiển bằng remote.
+- Ban quản trị: duyệt bài, duyệt đổi tên ngay trên điện thoại; bấm thông báo mở đúng mục cần duyệt.
