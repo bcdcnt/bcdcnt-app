@@ -1,7 +1,7 @@
 import 'dart:ui' as ui;
 import '../services/imgcdn.dart';
 import 'package:flutter/material.dart';
-import '../widgets/ui.dart' show goBack, PillButton, OfflineBlock, EmptyBlock, NetImage, SortTabs;
+import '../widgets/ui.dart' show goBack, PillButton, OfflineBlock, EmptyBlock, NetImage;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../widgets/list_search.dart';
 import '../widgets/desktop_page.dart';
@@ -113,23 +113,24 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
   void _setQuery(String q) => setState(() { _q = q; _shown = 20; });
 
   /// Sort button and (for longer playlists) the name box, above the songs.
+  /// Sort + search, as on the artist / tag pages (ListControls): on a phone
+  /// one row, the sort pill and 🔍 that opens the search box; search only
+  /// for playlists over 8 songs. Filtering and sorting happen on the device.
   Widget _listTools({required bool desk}) {
     if (_items.length < 2) return const SizedBox.shrink();
     return Padding(
       padding: EdgeInsets.fromLTRB(desk ? 0 : 20, 4, desk ? 0 : 20, 4),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (_items.length > 8) ...[
-          ListSearchField(hint: 'Tìm trong ${_items.length} bài', initial: _q, onChanged: _setQuery),
-          const SizedBox(height: 4),
-        ],
-        SortTabs(
-          labels: playlistSorts,
-          selected: _sort,
-          onSelect: _setSort,
-          padding: EdgeInsets.zero,
-          summary: _q.trim().isEmpty ? null : '${_view.length} bài khớp “${_q.trim()}”',
-        ),
-      ]),
+      child: ListControls(
+        hint: 'Tìm trong ${_items.length} bài',
+        query: _q,
+        onSearch: _setQuery,
+        total: _view.length,
+        sorts: playlistSorts,
+        sort: _sort,
+        onSort: _setSort,
+        search: _items.length > 8,
+        summary: '${_items.length} bài',
+      ),
     );
   }
 

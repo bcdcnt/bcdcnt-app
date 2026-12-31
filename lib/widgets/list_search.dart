@@ -204,17 +204,21 @@ class ListControls extends StatelessWidget {
   final String? summary;
   /// Phone only: extra round buttons after 🔍 (Tải tất cả).
   final List<Widget> actions;
-  const ListControls({super.key, required this.hint, required this.query, required this.onSearch, required this.total, this.loading = false, required this.sorts, required this.sort, required this.onSort, this.summary, this.actions = const []});
+  /// False: sort only, no search (a short list, e.g. a playlist of a few songs).
+  final bool search;
+  const ListControls({super.key, required this.hint, required this.query, required this.onSearch, required this.total, this.loading = false, required this.sorts, required this.sort, required this.onSort, this.summary, this.actions = const [], this.search = true});
 
   @override
   Widget build(BuildContext context) {
     if (!isDesk(context)) {
-      return ListControlBar(hint: hint, query: query, onSearch: onSearch, total: total, loading: loading, sorts: sorts, sort: sort, onSort: onSort, actions: actions);
+      return ListControlBar(hint: hint, query: query, onSearch: onSearch, total: total, loading: loading, sorts: sorts, sort: sort, onSort: onSort, actions: actions, search: search);
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-      ListSearchField(initial: query, hint: hint, onChanged: onSearch),
-      ListSearchSummary(query: query, total: total, loading: loading),
-      const SizedBox(height: 14),
+      if (search) ...[
+        ListSearchField(initial: query, hint: hint, onChanged: onSearch),
+        ListSearchSummary(query: query, total: total, loading: loading),
+        const SizedBox(height: 14),
+      ],
       SortTabs(summary: query.isEmpty && total > 0 ? summary : null, labels: sorts, selected: sort, padding: EdgeInsets.zero, onSelect: onSort),
     ]);
   }
@@ -235,7 +239,9 @@ class ListControlBar extends StatefulWidget {
   final int sort;
   final ValueChanged<int> onSort;
   final List<Widget> actions;
-  const ListControlBar({super.key, required this.hint, required this.query, required this.onSearch, required this.total, this.loading = false, required this.sorts, required this.sort, required this.onSort, this.actions = const []});
+  /// False: no 🔍, only the sort pill.
+  final bool search;
+  const ListControlBar({super.key, required this.hint, required this.query, required this.onSearch, required this.total, this.loading = false, required this.sorts, required this.sort, required this.onSort, this.actions = const [], this.search = true});
 
   @override
   State<ListControlBar> createState() => _ListControlBarState();
@@ -338,8 +344,10 @@ class _ListControlBarState extends State<ListControlBar> {
           ),
         ),
       ),
-      const SizedBox(width: 8),
-      RoundIconButton(icon: Icons.search_rounded, tooltip: widget.hint, onTap: () => setState(() => _open = true)),
+      if (widget.search) ...[
+        const SizedBox(width: 8),
+        RoundIconButton(icon: Icons.search_rounded, tooltip: widget.hint, onTap: () => setState(() => _open = true)),
+      ],
       for (final a in widget.actions) ...[const SizedBox(width: 8), a],
     ]);
   }
