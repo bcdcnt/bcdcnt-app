@@ -3,5 +3,5 @@
 - Tải file mp3 về máy (Tệp, Tải xuống, Finder).
 - Kéo thanh thời lượng để tua mượt trên màn hình cảm ứng, cả ở trình phát thu nhỏ.
 - Sửa lỗi lưu thông tin hồ sơ.
-- Chạy trên Android TV, điều khiển bằng remote.
+- Chạy trên Android TV, điều khiển bằng remote; trình phát vừa khít màn TV.
 - Ban quản trị: duyệt bài, duyệt đổi tên ngay trên điện thoại; bấm thông báo mở đúng mục cần duyệt.
