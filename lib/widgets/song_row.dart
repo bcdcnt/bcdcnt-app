@@ -14,6 +14,7 @@ import '../services/api.dart';
 import '../services/player.dart';
 import '../services/auth.dart';
 import '../services/offline_store.dart';
+import '../services/device_export.dart';
 import 'hover_effects.dart';
 import 'list_search.dart' show highlightSpans;
 import '../services/friendly_error.dart' show askLogin;
@@ -557,6 +558,7 @@ Future<void> showSongActions(BuildContext context, Map<String, dynamic> song, {V
           if (hasAudio) saved
               ? const MenuEntry('unsave', 'Xoá khỏi "Đã tải về"', Icons.download_done_rounded, group: 1)
               : const MenuEntry('save', 'Tải về để nghe offline', Icons.download_for_offline_outlined, group: 1),
+          if (hasAudio) MenuEntry('device', saved ? 'Lưu file mp3 ra máy' : 'Tải file mp3 về máy', Icons.save_alt_rounded, group: 1),
           if (!onPage) const MenuEntry('detail', 'Xem trang bài hát', Icons.chevron_right_rounded, group: 2),
           if (composer != null) MenuEntry('composer', 'Đến $composerRole ${composer['title']}', Icons.music_note_outlined, group: 2),
           if (artist != null) MenuEntry('artist', 'Đến ${fileType == 'karaoke' ? 'thành viên' : 'nghệ sĩ'} ${artist['title'] ?? artist['username'] ?? ''}', Icons.mic_none_rounded, group: 2),
@@ -615,6 +617,7 @@ Future<void> showSongActions(BuildContext context, Map<String, dynamic> song, {V
                 OfflineStore.instance.isSaved(song)
                     ? item('unsave', Icons.download_done_rounded, 'Xoá khỏi "Đã tải về"')
                     : item('save', Icons.download_for_offline_outlined, 'Tải về để nghe offline'),
+              if (hasAudio) item('device', Icons.save_alt_rounded, OfflineStore.instance.isSaved(song) ? 'Lưu file mp3 ra máy' : 'Tải file mp3 về máy'),
               if (!onPage) item('detail', Icons.info_outline_rounded, 'Xem trang bài hát'),
               if (composer != null) item('composer', Icons.edit_note_rounded, 'Đến $composerRole ${composer['title']}'),
               if (artist != null) item('artist', Icons.person_outline_rounded, 'Đến ${fileType == 'karaoke' ? 'thành viên' : 'nghệ sĩ'} ${artist['title'] ?? artist['username'] ?? ''}'),
@@ -652,6 +655,9 @@ Future<void> showSongActions(BuildContext context, Map<String, dynamic> song, {V
       break;
     case 'save':
       saveForOffline(context, song);
+      break;
+    case 'device':
+      saveToDevice(context, song);
       break;
     case 'unsave':
       await OfflineStore.instance.remove(song);
@@ -716,6 +722,24 @@ Widget draggableSong(BuildContext context, Map<String, dynamic> song, Widget chi
 List<Map<String, dynamic>> asSongList(dynamic list) =>
     ((list ?? []) as Iterable).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
 
+
+/// Saves [song] as an mp3 file where the user picks (Files, Downloads,
+/// Finder) with snackbar feedback. Any logged-in member.
+Future<void> saveToDevice(BuildContext context, Map<String, dynamic> song) async {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final auth = context.read<AuthProvider>();
+  if (!auth.isAuthenticated) {
+    askLogin(context);
+    return;
+  }
+  if (!OfflineStore.instance.isSaved(song)) {
+    messenger?.showSnackBar(SnackBar(content: Text('Đang tải "${song['title']}"…'), duration: const Duration(seconds: 2)));
+  }
+  final err = await saveSongToDevice(song, auth);
+  messenger?.hideCurrentSnackBar();
+  if (err == '') return; // dialog cancelled
+  messenger?.showSnackBar(SnackBar(content: Text(err ?? 'Đã lưu file "${song['title']}" ra máy'), duration: const Duration(seconds: 4)));
+}
 
 /// Saves [song] to "Đã tải về" with snackbar feedback.
 Future<void> saveForOffline(BuildContext context, Map<String, dynamic> song) async {
